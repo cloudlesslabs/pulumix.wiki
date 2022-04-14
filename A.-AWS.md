@@ -69,6 +69,7 @@
 >	- [Docker files examples](#docker-files-examples)
 >		- [`Dockerfile` example](#dockerfile-example)
 >		- [`.dockerignore` example](#dockerignore-example)
+>	- [Generating SSH keys](#generating-ssh-keys)
 > * [References](#references)
 
 # Modules
@@ -683,23 +684,24 @@ The next sample shows how to provision an EC2 bastion host secured via SSM in a 
 Also, notice that we are passing the RSA public key to this instance. This will set up the RSA key for the `ec2-user` SSH user. The RSA private key is intended to be shared to any engineer that needs to establish a secured SSH tunnel between their local machine and this bastion host. Private RSA keys are usually not supposed to be shared lightly, but in this case, the security and accesses are managed by SSM, which relaxes the restrictions around sharing the RSA private key. For more details about SSH tunneling with SSM, please refer to this document: https://gist.github.com/nicolasdao/4808f0a1e5e50fdd29ede50d2e56024d#ssh-tunnel-to-private-rds-instances.
 
 ```js
-const { aws: { ec2 } } = require('@cloudlesslabs/pulumix')
+const { aws: { EC2 } } = require('@cloudlesslabs/pulumix')
 
 const EC2_SHELL = `#!/bin/bash
 set -ex
 cd /tmp
 sudo yum install -y telnet`
 
+// To o generate SSH keys, please refer to the "Generating SSH keys" section of the "Annexes"
 const EC2_RSA_PUBLIC_KEY = 'ssh-rsa AAAA...' // You'll give the private key to your dev so they use it to connect
 
-const ec2Output = ec2.instance({
+const ec2 = new EC2({
 	name: 'my-ec2-machine',
 	ami: 'ami-02dc2e45afd1dc0db', // That's Amazon Linux 2 for 64-bits ARM which comes pre-installed with the SSM agent.
 	instanceType: 't4g.nano', // EC2 ARM graviton 2 
 	availabilityZone: 'ap-southeast-2a', // Tip: Use `npx get-regions` to find an AZ.
 	subnetId: privateSubnetId,
 	userData: EC2_SHELL,
-	publicKey:EC2_RSA_PUBLIC_KEY,
+	publicKey: EC2_RSA_PUBLIC_KEY, // The private key is used by the SSH client.
 	ssm: { // Toggles SSM
 		vpcId:vpc.id,
 		vpcDefaultSecurityGroupId: vpc.vpc.defaultSecurityGroupId
@@ -709,7 +711,11 @@ const ec2Output = ec2.instance({
 		Env: 'dev'
 	}
 })
+
+console.log(ec2)
 ```
+
+> To learn how to generate SSH keys, please refer to the [Generating SSH keys](#generating-ssh-keys) section of the [Annexes](#annexes)
 
 ## ECR - Container Repository
 
@@ -1756,13 +1762,13 @@ secret.get('my-secret-name').then(({ version, data }) => {
 
 ## Security Group
 
-> WARNING: __Don't forget__ to also define an egress rule to allow traffic out from your resource. This is a typicall mistake that causes systems to not be able to contact any other services. The most common egress rule is:
+> WARNING: __Don't forget__ to also define an egress rule to allow traffic out from your resource. This is a typical mistake that causes systems to not be able to contact any other services. The most common egress rule is:
 > `{  protocol: '-1',  fromPort:0, toPort:65535, cidrBlocks: ['0.0.0.0/0'],  ipv6CidrBlocks: ['::/0'],  description:'Allow all traffic' }`
 
 ```js
-const { aws:{ securityGroup } } = require('@cloudlesslabs/pulumix')
+const { aws: { SecurityGroup } } = require('@cloudlessopenlabs/pulumix')
 
-const { securityGroup:mySecurityGroup, securityGroupRules:myRules } = await securityGroup.sg({
+const sg = new SecurityGroup({
 	name: `my-special-sg`, 
 	description: `Controls something special.`, 
 	vpcId: 'vpc-1234', 
@@ -1776,6 +1782,15 @@ const { securityGroup:mySecurityGroup, securityGroupRules:myRules } = await secu
 		Project: 'demo'
 	}
 })
+
+console.log(sg)
+// {
+// 	id: Output<String>,
+// 	arn: : Output<String>,
+// 	name: : Output<String>,
+// 	description: : Output<String>,
+// 	rules: : Output<[SecurityGroupRule]>
+// }
 ```
 
 ## SSM
@@ -1883,7 +1898,9 @@ The `preProvisionWorkflow` is a JSON object that you can export from the Step Fu
 The following setup is quite safe:
 
 ```js
-const vpcOutput = vpc({
+const { aws: { VPC } } = require('@cloudlessopenlabs/pulumix')
+
+const vpc = new VPC({
 	name: 'my-project-dev',
 	subnets: [{ type: 'public' }, { type: 'private' }],
 	numberOfAvailabilityZones: 3, // Provide the maximum number of AZs based on your region. The default is 2
@@ -2115,6 +2132,36 @@ LICENSE
 node_modules
 npm-debug.log
 .env
+```
+
+## Generating SSH keys
+
+```
+ssh-keygen -t rsa
+```
+
+Where `-t rsa` specifies the `rsa` algorithm.
+
+By default, this creates two new files under `~/.ssh`:
+- `id_rsa`: That's the private key.
+- `id_rsa.pub`: That's the public key.
+
+To create a private/public keypair with a specific filename, use the `-f` option as follow:
+
+```
+ssh-keygen -t rsa -f ~/.ssh/your-filename
+```
+
+To control the key length (default 3072), use the `-b` option as follow:
+
+```
+ssh-keygen -t rsa -f ~/.ssh/your-filename -b 2048
+```
+
+RSA is quite old, and it is now recommended to replace it with the widely adopted `ecdsa` algorithm using either 256, 384, or 521 key size:
+
+```
+ssh-keygen -t ecdsa -b 384 -f ./keys
 ```
 
 # References
