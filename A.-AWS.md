@@ -1910,6 +1910,45 @@ const vpc = new VPC({
 		Env: 'dev'
 	}
 })
+
+console.log(vpc)
+// {
+// 	id: Output<String>,
+// 	arn: Output<String>,
+// 	cidrBlock: Output<String>,
+// 	ipv6CidrBlock: Output<String>,
+// 	defaultNetworkAclId: Output<String>,
+// 	defaultRouteTableId: Output<String>,
+// 	defaultSecurityGroupId: Output<String>,
+// 	dhcpOptionsId: Output<String>,
+// 	mainRouteTableId: Output<String>,
+// 	publicSubnets: Output<Subnet>,
+// 	privateSubnets: Output<Subnet>,
+// 	isolatedSubnets: Output<Subnet>,
+// 	availabilityZones: Output<[String]>, // e.g., ['ap-southeast-2a', 'ap-southeast-2b', 'ap-southeast-2c']
+// 	natGateways: Output<NAT>
+// }
+// 
+// Where:
+// 	- NAT is similar to: {
+// 		id       : 'nat-12345',
+// 		name     : 'workloads-network-prod-0',
+// 		privateIp: '10.0.3.47',
+// 		publicIp : '54.55.60.255',
+// 		subnet   : {
+// 			availabilityZone: 'ap-southeast-2a',
+// 			id              : 'subnet-12345',
+// 			name            : 'workloads-network-prod-public-0',
+// 			type            : 'public'
+// 		}
+// 		subnetId : 'subnet-12345'
+// 	}
+// 	- Subnet is similar to: {
+//		availabilityZone: 'ap-southeast-2c',
+//		id              : 'subnet-12345',
+//		name            : 'workloads-network-prod-private-2',
+//		type            : 'private'
+// 	}
 ```
 
 This setup will divide the VPC's CIDR block in equal portions based on the total number of subnets created. The above example shows 6 subnets (3 public and 3 private). Because the example above did not specify any CIDR block for the VPC, it is set to `10.0.0.0/16` which represents 65,536 IP addresses. This means each subnet can use up to \~`10922` IP addresses. 
