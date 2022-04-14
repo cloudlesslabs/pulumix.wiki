@@ -5,7 +5,7 @@
 >	- [Cross referencing stacks](#cross-referencing-stacks)
 >	- [Project config](#project-config)
 > * [Helper methods](#helper-methods)
->	- [Resolving `Output<T>`](#resolving-outputt)
+>	- [Unwrapping `Output<T>`](#unwrapping-outputt)
 > * [NPM `package.json` scripts](#npm-packagejson-scripts)
 >	- [Core scripts](#core-scripts)
 >	- [AWS scripts](#aws-scripts)
@@ -15,7 +15,7 @@
 >	- [Setting the adequate IAM policies](#setting-the-adequate-iam-policies)
 >	- [Using the Automation API in your code](#using-the-automation-api-in-your-code)
 
-# Pulumi
+# Common Pulumi code snippets
 ## Cross referencing stacks
 
 ```js
@@ -65,58 +65,33 @@ const ACCOUNT_ID = aws.config.allowedAccountIds[0]
 ```
 
 # Helper methods
-## Resolving `Output<T>`
+## Unwrapping `Output<T>`
 
-To know more about the issue this helper fixes, please refer to this document: https://gist.github.com/nicolasdao/6cdd85d94b8ee992297d351c248f4092#the-outputt-type-the-pulumiinterpolate-and-apply-functions
+The `unwrap` is similar to `pulumi.ouput` and `pulumi.all`, but goes the extra mile by also unwrapping the object's properties (if they were also outputs). This is especially usefull when dealing with Output of arrays. `unwrap` signature:
 
 ```js
-const pulumi = require('@pulumi/pulumi')
-
-/**
- * Converts an Output<T> to a Promise<T>
- * 
- * @param  {Output<T>||[Output<T>]} 	resource
- * @return {Promise<T>||Promise<[T]>}
- */
-const resolve = resource => new Promise((next, fail) => {
-	if (!resource)
-		next(resource)
-	try {
-		if (Array.isArray(resource)) {
-			if (resource.every(r => r.apply))
-				pulumi.all(resource).apply(data => next(data))	
-			else
-				Promise.all(resource.map(r => resolve(r))).then(data => next(data)).catch(fail)
-		} else if (resource.apply)
-			resource.apply(data => next(data))
-		else
-			next(resource)
-	} catch(err) {
-		fail(err)
-	}
-})
-
-module.exports = {
-	resolve
-}
+unwrap(o:Object[, fn:Function|props:[String]]): Output
 ```
 
-Use this helper as follow:
+Where:
+- `o` is expected to be a Pulumi Output, but it could also be any object or promise.
+- `fn` is a mapping function that maps `o` to another object (no primitive types allowed). If the underlying type of `o` is an array, this mapping function is applied to each array item.
+- `props`: Filtered list of mapping properties. For example, `unwrap(o, x => ({ id:x.id, name:x.name }))` is similar to `unwrap(o, ['id', 'name'])`
+
+Examples:
 
 ```js
-const getAvailabilityZones = async () => {
-	const [subnetsA, subnetsB] = await resolve([vpc.publicSubnets, vpc.privateSubnets])
-	const subnets = [...subnetsA, ...subnetsB]
-	const azs = []
-	for (let i=0;i<subnets.length;i++) {
-		const subnet = subnets[i].subnet
-		const az = await resolve(subnet.availabilityZone)
-		if (azs.indexOf(az) < 0)
-			azs.push(az)
-	}
+const { unwrap } = require('@cloudlessopenlabs/pulumix')
 
-	return azs
-}
+const resource01 = ... // Output of type { id: Output<Number>, name:Output<String>, ...  }
+const resource02 = ... // Output of arrays of items of type { id: Output<Number>, name:Output<String>, ... }
+
+unwrap(resource01).apply(console.log) // -> { id:1, name:'hello', age:40 }
+unwrap(resource02).apply(console.log) // -> [{ id:1, name:'hello', age:40 }, { id:2, name:'world', age:50 }]
+unwrap(resource01, x => ({ id:x.id })).apply(console.log) // -> { id:1 }
+unwrap(resource01, ['id']).apply(console.log) // -> { id:1 }
+unwrap(resource02, x => ({ id:x.id })).apply(console.log) // -> [{ id:1 }, { id:2 }]
+unwrap(resource02, ['id']).apply(console.log) // -> [{ id:1 }, { id:2 }]
 ```
 
 # NPM `package.json` scripts

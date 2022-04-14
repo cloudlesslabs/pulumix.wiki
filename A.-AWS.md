@@ -70,6 +70,7 @@
 >		- [`Dockerfile` example](#dockerfile-example)
 >		- [`.dockerignore` example](#dockerignore-example)
 >	- [Generating SSH keys](#generating-ssh-keys)
+>	- [NodeJS snippet to get SSH public key](#nodejs-snippet-to-get-ssh-public-key)
 > * [References](#references)
 
 # Modules
@@ -685,14 +686,15 @@ Also, notice that we are passing the RSA public key to this instance. This will 
 
 ```js
 const { aws: { EC2 } } = require('@cloudlesslabs/pulumix')
+const { getPubKeySync } = require('./src/ssh')
 
 const EC2_SHELL = `#!/bin/bash
 set -ex
 cd /tmp
 sudo yum install -y telnet`
 
-// To o generate SSH keys, please refer to the "Generating SSH keys" section of the "Annexes"
-const EC2_RSA_PUBLIC_KEY = 'ssh-rsa AAAA...' // You'll give the private key to your dev so they use it to connect
+// The code for this `getPubKeySync` method is documented in the "NodeJS snippet to get SSH public key" section
+const EC2_RSA_PUBLIC_KEY = getPubKeySync()
 
 const ec2 = new EC2({
 	name: 'my-ec2-machine',
@@ -715,7 +717,8 @@ const ec2 = new EC2({
 console.log(ec2)
 ```
 
-> To learn how to generate SSH keys, please refer to the [Generating SSH keys](#generating-ssh-keys) section of the [Annexes](#annexes)
+> - To get the , please refer to the [NodeJS snippet to get SSH public key](#nodejs-snippet-to-get-ssh-public-key) section of the [Annexes](#annexes)
+> - To learn how to generate SSH keys, please refer to the [Generating SSH keys](#generating-ssh-keys) section of the [Annexes](#annexes)
 
 ## ECR - Container Repository
 
@@ -2201,6 +2204,31 @@ RSA is quite old, and it is now recommended to replace it with the widely adopte
 
 ```
 ssh-keygen -t ecdsa -b 384 -f ./keys
+```
+
+## NodeJS snippet to get SSH public key
+
+To generate private and public SSH keys, use the following command:
+
+```
+ssh-keygen -t rsa -f ~/path-to-your-folder/id_rsa
+```
+
+```js
+const fs = require('fs')
+const { join } = require('path')
+
+const readFile = mode => {
+	const args = [join(__dirname, './id_rsa.pub'), 'utf8']
+	return !mode || mode == 'sync'
+		? () => fs.readFileSync(...args)
+		: () => new Promise((onSuccess, onFailure) => fs.readFile(...args, (err, data) => err ? onFailure(err) : onSuccess(data)))
+}
+
+module.exports = {
+	getPubKeySync: readFile(),
+	getPubKeyAsync: readFile('async')
+}
 ```
 
 # References
