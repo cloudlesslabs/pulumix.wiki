@@ -128,18 +128,23 @@ unwrap(resource02, ['id']).apply(console.log) // -> [{ id:1 }, { id:2 }]
 ```js
 {
 	"scripts": {
-		"id": "func() { aws ec2 describe-instances --filter \"Name=tag:Name,Values=your-project-name-$1\" --query \"Reservations[].Instances[?State.Name == 'running'].InstanceId[]\" --output text; }; func",
-		"conn": "func() { aws ssm start-session --target $(npm run id $1 | tail -1); }; func",
-		"ssh": "func(){ echo Forwarding traffic from local port $2 to $1 EC2 on port 22; aws ssm start-session --target $(npm run id $1 | tail -1) --document-name AWS-StartPortForwardingSession --parameters '{\"portNumber\":[\"22\"], \"localPortNumber\":[\"'$2'\"]}'; };func",
-		"rds": "func(){ aws rds describe-db-clusters --query 'DBClusters[].{DBClusterIdentifier:DBClusterIdentifier,Endpoint:Endpoint,ReaderEndpoint:ReaderEndpoint} | [?DBClusterIdentifier == `your-project-name'$1'`]' | grep -Eo '\"Endpoint\":\\s\"(.*?)\\.com' | cut -c 14-; };func"
+		"id": "func() { aws ec2 describe-instances --region ap-southeast-2 --filter \"Name=tag:Name,Values=your-project-name-$1\" --query \"Reservations[].Instances[?State.Name == 'running'].InstanceId[]\" --output text; }; func",
+		"rds": "func(){ aws rds describe-db-clusters --region ap-southeast-2 --query 'DBClusters[].{DBClusterIdentifier:DBClusterIdentifier,Endpoint:Endpoint,ReaderEndpoint:ReaderEndpoint} | [?DBClusterIdentifier == `your-project-name'$1'`]' | grep -Eo '\"Endpoint\":\\s\"(.*?)\\.com' | cut -c 14-; };func",
+		"ssh": "func() { aws ssm start-session --region ap-southeast-2 --target $(npm run id $1 | tail -1); }; func",
+		"pf": "func(){ echo Forwarding traffic from local port $2 to $1 EC2 on port 22; aws ssm start-session --region ap-southeast-2 --target $(npm run id $1 | tail -1) --document-name AWS-StartPortForwardingSession --parameters '{\"portNumber\":[\"22\"], \"localPortNumber\":[\"'$2'\"]}'; };func"
 	}
 }
 ```
 
-- `npm run id dev`: Gets the EC2 instance ID.
-- `npm run rds dev`: Gets the RDS endpoint.
-- `npm run conn dev`: Connects tp the EC2 instance via SSM session manager.
-- `npm run ssh dev 9999`: Starts a port-forwarding session via SSM. Traffic sent to 127.0.0.1:9999 is forwarded to the EC2 on port 22.
+- `npm run id dev`: Gets the EC2 instance ID. __IMPORTANT NOTE:__ This script assumes that:
+	- The EC2 instance has been tagged with a `Name`, and that name is configured in that script.
+	- The region is `ap-southeast-2`. Change this if that's not the case.
+- `npm run rds dev`: Gets the RDS endpoint. __IMPORTANT NOTE:__ This script assumes that:
+	- The region is `ap-southeast-2`. Change this if that's not the case.
+- `npm run ssh dev`: SSH to the EC2 instance via SSM session manager. __IMPORTANT NOTE:__ This script assumes that:
+	- The region is `ap-southeast-2`. Change this if that's not the case.
+- `npm run pf dev 9999`: Starts a port-forwarding session via SSM. Traffic sent to 127.0.0.1:9999 is forwarded to the EC2 on port 22. __IMPORTANT NOTE:__ This script assumes that:
+	- The region is `ap-southeast-2`. Change this if that's not the case.
 
 # Automation API
 ## Setting it up in Docker

@@ -60,6 +60,8 @@
 >	- [`failed to create '/home/sbx_userxxxx/.pulumi'`](#failed-to-create-homesbx_userxxxxpulumi)
 >	- [no resource plugin 'aws-v4.17.0' found in the workspace or on your $PATH](#no-resource-plugin-aws-v4170-found-in-the-workspace-or-on-your-path)
 >	- [AWS Lambda: `IMAGE Launch error: fork/exec /lambda-entrypoint.sh: exec format error`](#aws-lambda:-image-launch-error-forkexec-lambda-entrypointsh-exec-format-error)
+>	- [AWS Aurora: `Error creating DB Proxy: InvalidParameterValue: RDS is not authorized to assume service-linked role`](#aws-aurora:-error-creating-db-proxy-invalidparametervalue-rds-is-not-authorized-to-assume-service-linked-role)
+>	- [AWS Aurora: `error registering RDS DB Proxy ... InvalidDBInstanceState: DB Instance... is in an unsupported state`](#aws-aurora:-error-registering-rds-db-proxy--invaliddbinstancestate-db-instance-is-in-an-unsupported-state)
 > * [Annexes](#annexes)
 >	- [AWS recap](#aws-recap)
 >		- [IAM, Policies and co](#iam-policies-and-co)
@@ -71,6 +73,7 @@
 >		- [`.dockerignore` example](#dockerignore-example)
 >	- [Generating SSH keys](#generating-ssh-keys)
 >	- [NodeJS snippet to get SSH public key](#nodejs-snippet-to-get-ssh-public-key)
+>	- [Setting up SSM in the AWS Console](#setting-up-ssm-in-the-aws-console)
 > * [References](#references)
 
 # Modules
@@ -422,9 +425,9 @@ This object is the one that is both accessible in the VTL mapping template and p
 > WARNING: Once the `masterUsername` is set, it cannot be changed. Attempting to change it will create a delete and replace operation, which is obvioulsy not what you may want. 
 
 ```js
-const { aws:{ rds:{ aurora } } } = require('@cloudlesslabs/pulumix')
+const { aws:{ rds:{ Aurora } } } = require('@cloudlesslabs/pulumix')
 
-const auroraOutput = aurora({
+const auroraOutput = new Aurora({
 	name: 'my-db', 
 	engine: 'mysql',
 	availabilityZones: ['ap-southeast-2a', 'ap-southeast-2b', 'ap-southeast-2c'], 
@@ -449,7 +452,7 @@ const auroraOutput = aurora({
 })
 ```
 
-> Notice that we're adding an `ingress` rule that gives access to an EC2 instance. In practice, create a dedicated security group to can access the RDS cluster, then add this SG to any system that needs access. 
+> Notice that we're adding an `ingress` rule that gives access to an EC2 instance. In practice, create a dedicated security group to access the RDS cluster, then add this SG to any system that needs access. 
 
 ### Grant access to EC2 instance
 
@@ -457,17 +460,17 @@ Use the `ec2` function described in the [EC2 with SSM](#ec2-with-ssm) section an
 
 ```js
 ingress:[
-	{ protocol: 'tcp', fromPort: 3306, toPort: 3306, cidrBlocks: [pulumi.interpolate`${bastionOutput.privateIp}/32`], description:`Bastion host ${ec2Name} access` }
+	{ protocol: 'tcp', fromPort: 3306, toPort: 3306, cidrBlocks: [pulumi.interpolate`${bastion.privateIp}/32`], description:`Bastion host ${ec2Name} access` }
 ]
 ```
 
 ```js
-const { aws:{ ec2, rds:{ aurora } } } = require('@cloudlesslabs/pulumix')
+const { aws:{ EC2, rds:{ Aurora } } } = require('@cloudlesslabs/pulumix')
 
 // Bastion server
 const ec2Name = `${PROJECT}-rds-bastion`
 const { ami, instanceType } = config.requireObject('bastion')
-const bastionOutput = ec2({
+const bastion = new EC2({
 	name: ec2Name,
 	ami, 
 	instanceType, 
@@ -482,7 +485,7 @@ const bastionOutput = ec2({
 
 // Aurora
 const { backupRetentionPeriod, instanceSize, instanceNbr } = config.requireObject('aurora')
-const auroraOutput = aurora({
+const auroraOutput = new Aurora({
 	name: PROJECT, 
 	engine: 'mysql',
 	availabilityZones: vpc.availabilityZones, 
@@ -494,9 +497,9 @@ const auroraOutput = aurora({
 	instanceNbr, 
 	instanceSize, 
 	vpcId:vpc.id,
-	subnetIds: vpc.isolatedSubnetIds,
+	subnetIds: vpc.isolatedSubnets.apply(subnets => subnets.map(s => s.id)),
 	ingress:[
-		{ protocol: 'tcp', fromPort: 3306, toPort: 3306, cidrBlocks: [pulumi.interpolate`${bastionOutput.privateIp}/32`], description:`Bastion host ${ec2Name} access` }
+		{ protocol: 'tcp', fromPort: 3306, toPort: 3306, cidrBlocks: [pulumi.interpolate`${bastion.privateIp}/32`], description:`Bastion host ${ec2Name} access` }
 	],
 	protect:false, 
 	publicAccess:false,
@@ -515,20 +518,21 @@ The basic setup consists of:
 
 #### Enabling RDS proxy
 
-> __WARNING__: If both an Aurora cluster and an RDS proxy are provisioned at the same time, the initial `pulumi up` will probably fail
-> with the following error: 
->	```
-> 	registering RDS DB Proxy (xxxxxx/default) Target: InvalidDBInstanceState: DB Instance 
-> 	xxxxxxxxxx is in an unsupported state - CONFIGURING_LOG_EXPORTS, needs to be in [AVAILABLE, MODIFYING, BACKING_UP]
->	```
-> This is because the RDS target can only be created with DB instances that are running. Because the initial setup takes time,
-> the DB instance won't be running by the time the RDS target creation process starts. There is no other option to wait and run
-> `pulumi up` again later.
+> __WARNING__: If both an Aurora cluster and an RDS proxy are provisioned at the same time, the initial `pulumi up` will probably fail with any of the following errors: 
+> ```
+> Error creating DB Proxy: InvalidParameterValue: RDS is not authorized to assume service-linked role... Check your RDS service-linked role and try again
+> ```	
+> or
+> ```
+> error registering RDS DB Proxy (xxxxxx/default) Target: InvalidDBInstanceState: DB Instance xxxxxxxxxx is in an unsupported state - CONFIGURING_LOG_EXPORTS, needs to be in [AVAILABLE, MODIFYING, BACKING_UP]
+> ```
+>
+> This is because the RDS target can only be created with DB instances that are running. Because the initial setup takes time, the DB instance won't be running by the time the RDS target creation process starts. There is no other option to wait and run `pulumi up` again later.
 
 Use the `proxy` property. When this feature is enabled, an additional security group is created for RDS proxy.
 
 ```js
-const auroraOutput = aurora({
+const auroraOutput = new Aurora({
 	name: 'my-db', 
 	engine: 'mysql',
 	availabilityZones: ['ap-southeast-2a', 'ap-southeast-2b', 'ap-southeast-2c'], 
@@ -704,7 +708,7 @@ const ec2 = new EC2({
 	subnetId: privateSubnetId,
 	userData: EC2_SHELL,
 	publicKey: EC2_RSA_PUBLIC_KEY, // The private key is used by the SSH client.
-	ssm: { // Toggles SSM
+	ssm: { // Toggles SSM: WARNING: SSM must be manually configured in the AWS Console to 
 		vpcId:vpc.id,
 		vpcDefaultSecurityGroupId: vpc.vpc.defaultSecurityGroupId
 	},
@@ -717,8 +721,10 @@ const ec2 = new EC2({
 console.log(ec2)
 ```
 
-> - To get the , please refer to the [NodeJS snippet to get SSH public key](#nodejs-snippet-to-get-ssh-public-key) section of the [Annexes](#annexes)
-> - To learn how to generate SSH keys, please refer to the [Generating SSH keys](#generating-ssh-keys) section of the [Annexes](#annexes)
+> NOTE: Refer to the [Annexes](#annexes) to learn more about:
+> - the `getPubKeySync` method ([NodeJS snippet to get SSH public key](#nodejs-snippet-to-get-ssh-public-key) section);
+> - how to generate SSH keys ([Generating SSH keys](#generating-ssh-keys) section);
+> - how to manually configure SSM in the AWS Console ([Setting up SSM in the AWS Console](#setting-up-ssm-in-the-aws-console) section).
 
 ## ECR - Container Repository
 
@@ -1990,6 +1996,14 @@ This typically happens when the image used to run Lambda containers is using an 
 
 To fix this issue, please refer to the [ARM architecture recommended](#arm-architecture-recommended) section.
 
+## AWS Aurora: `Error creating DB Proxy: InvalidParameterValue: RDS is not authorized to assume service-linked role`
+
+Please refer to warning in the [Enabling RDS proxy](#enabling-rds-proxy) section.
+
+## AWS Aurora: `error registering RDS DB Proxy ... InvalidDBInstanceState: DB Instance... is in an unsupported state`
+
+Please refer to warning in the [Enabling RDS proxy](#enabling-rds-proxy) section.
+
 # Annexes
 ## AWS recap
 ### IAM, Policies and co
@@ -2230,6 +2244,17 @@ module.exports = {
 	getPubKeyAsync: readFile('async')
 }
 ```
+
+## Setting up SSM in the AWS Console
+
+SSM periodically checks for the status of all the monitored EC2 instance. Reconfiguring it can take up to 30 minutes until the new setup is active. 
+
+The easiest way to configure the IAM roles an make sure that all EC2 instances with an SSM agent can be accessed via SSM is to use the quick setup:
+1. Log in the AWS Console and select the `Session Manager` service.
+2. Click on the `Quick setup`, then on the `Create` button.
+3. Select the `Host Management` option, then click `Next`.
+4. Use the default setting then click `Create`.
+5. You may have to wait up to 30 minutes before the systems are ready.
 
 # References
 
