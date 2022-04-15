@@ -1,6 +1,4 @@
 
-![table_plus (1)](https://user-images.githubusercontent.com/3425269/163516840-ea94f2b5-5d2f-434b-b291-d3da5c34cadb.jpg)
-
 # Table of contents
 
 > * [Common Pulumi code snippets](#common-pulumi-code-snippets)
@@ -16,6 +14,7 @@
 >		- [Dockerfile for Automation API in a Lambda](#dockerfile-for-automation-api-in-a-lambda)
 >	- [Setting the adequate IAM policies](#setting-the-adequate-iam-policies)
 >	- [Using the Automation API in your code](#using-the-automation-api-in-your-code)
+> * [Connecting TablePlus to RDS with SSH port-forwarding using AWS SSM](#connecting-tableplus-to-rds-with-ssh-port-forwarding-using-aws-ssm)
 
 # Common Pulumi code snippets
 ## Cross referencing stacks
@@ -148,6 +147,8 @@ unwrap(resource02, ['id']).apply(console.log) // -> [{ id:1 }, { id:2 }]
 - `npm run pf dev 9999`: Starts a port-forwarding session via SSM. Traffic sent to 127.0.0.1:9999 is forwarded to the EC2 on port 22. __IMPORTANT NOTE:__ This script assumes that:
 	- The region is `ap-southeast-2`. Change this if that's not the case.
 
+> To learn how to configure Table Plus for port-forwarding, please refer to the [Connecting TablePlus to RDS with SSH port-forwarding using AWS SSM](#connecting-tableplus-to-rds-with-ssh-port-forwarding-using-aws-ssm) section.
+
 # Automation API
 ## Setting it up in Docker
 ### Dockerfile for Automation API in a Lambda
@@ -279,3 +280,23 @@ console.log('RESULT')
 	const { pulumiHome, workDir } = workspace
 
 > IMPORTANT: The `provider.version` required and is tied to the Pulumi version you're using (`3.10.0` in this example). Configuring the wrong AWS version will throw an error similar to [no resource plugin 'aws-v4.17.0' found in the workspace or on your $PATH](#no-resource-plugin-aws-v4170-found-in-the-workspace-or-on-your-path). To know which AWS version to use, set one up, deploy, and check the error message.
+
+# Connecting TablePlus to RDS with SSH port-forwarding using AWS SSM
+
+This assumes that:
+- An RDS instance is hosted in a private subnet.
+- A bastion with ID `i-12345` host hosted in the private subnet has been with AWS SSM to access the RDS instance in the `ap-southeast-2` region.
+
+Run this command:
+
+```
+aws ssm start-session --region ap-southeast-2 --target i-12345 --document-name AWS-StartPortForwardingSession --parameters '{"portNumber":["22"], "localPortNumber":["9999"]}'
+```
+
+> FIY, this command is scripted in the [AWS scripts](#aws-scripts) section.
+
+This starts a post-forwarding listener on 127.0.0.1:9999. Then configure Table Plus as follow:
+
+![table_plus (1)](https://user-images.githubusercontent.com/3425269/163516840-ea94f2b5-5d2f-434b-b291-d3da5c34cadb.jpg)
+
+
