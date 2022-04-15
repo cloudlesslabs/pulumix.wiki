@@ -297,6 +297,6 @@ aws ssm start-session --region ap-southeast-2 --target i-12345 --document-name A
 
 This starts a post-forwarding listener on 127.0.0.1:9999. Then configure Table Plus as follow:
 
-![table_plus (1)](https://user-images.githubusercontent.com/3425269/163516840-ea94f2b5-5d2f-434b-b291-d3da5c34cadb.jpg)
+<img width="600" alt="Screen Shot 2019-09-21 at 12 29 24" src="https://user-images.githubusercontent.com/3425269/163516840-ea94f2b5-5d2f-434b-b291-d3da5c34cadb.jpg">
 
 
