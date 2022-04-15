@@ -97,6 +97,11 @@ unwrap(resource02, ['id']).apply(console.log) // -> [{ id:1 }, { id:2 }]
 ```
 
 # NPM `package.json` scripts
+
+This sections describe 2 categories of NPM scripts:
+- [Core scripts](#core-scripts): Those scripts helps managing Pulumi (e.g., deployement, unblocking stack, ...).
+- [AWS scripts](#aws-scripts): Those scripts helps managing AWS specific tasks (e.g., starting a port-forwarding via AWS SSM).
+
 ## Core scripts
 
 ```js
