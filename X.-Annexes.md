@@ -1,4 +1,6 @@
 
+![table_plus (1)](https://user-images.githubusercontent.com/3425269/163516840-ea94f2b5-5d2f-434b-b291-d3da5c34cadb.jpg)
+
 # Table of contents
 
 > * [Common Pulumi code snippets](#common-pulumi-code-snippets)
