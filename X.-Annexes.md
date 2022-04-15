@@ -15,6 +15,7 @@
 >	- [Setting the adequate IAM policies](#setting-the-adequate-iam-policies)
 >	- [Using the Automation API in your code](#using-the-automation-api-in-your-code)
 > * [Connecting TablePlus to RDS with SSH port-forwarding using AWS SSM](#connecting-tableplus-to-rds-with-ssh-port-forwarding-using-aws-ssm)
+> * [Installing `session-manager-plugin`](#installing-session-manager-plugin)
 
 # Common Pulumi code snippets
 ## Cross referencing stacks
@@ -125,6 +126,11 @@ unwrap(resource02, ['id']).apply(console.log) // -> [{ id:1 }, { id:2 }]
 - `npm run export dev`: Exports the local `./stack.json` file to the Pulumi dev state.
 
 ## AWS scripts
+
+> __WARNING:__ Those scripts assume that the following CLI tools are installed:
+>	- `AWS CLI v2`
+>	- `Session Manager plugin` for the AWS CLI. This is required by the `ssh` and `pf` script below. To learn how to install this plugin, please refer to the [Installing `session-manager-plugin`](#installing-session-manager-plugin) section.
+>	- The user is using an AWS profile that grant enough access to their AWS account (TIP: Execute `npx switch-profile` in your terminal to ease that process).  
 
 ```js
 {
@@ -293,10 +299,38 @@ Run this command:
 aws ssm start-session --region ap-southeast-2 --target i-12345 --document-name AWS-StartPortForwardingSession --parameters '{"portNumber":["22"], "localPortNumber":["9999"]}'
 ```
 
-> FIY, this command is scripted in the [AWS scripts](#aws-scripts) section.
+> FYI, this command is scripted in the [AWS scripts](#aws-scripts) section. Using those scripts:
+>	- Use `npm run rds prod` to get the hostname of the RDS database, then use it to setup TablePlus.
+>	- Use `npm run pf prod` to start port-forwarding using AWS SSM.
 
 This starts a post-forwarding listener on 127.0.0.1:9999. Then configure Table Plus as follow:
 
-<img width="600" alt="Screen Shot 2019-09-21 at 12 29 24" src="https://user-images.githubusercontent.com/3425269/163516840-ea94f2b5-5d2f-434b-b291-d3da5c34cadb.jpg">
+<img width="500" alt="Screen Shot 2019-09-21 at 12 29 24" src="https://user-images.githubusercontent.com/3425269/163516840-ea94f2b5-5d2f-434b-b291-d3da5c34cadb.jpg">
 
+# Installing `session-manager-plugin`
 
+> Prerequisite: AWS CLI version 2 must be installed.
+
+To use SSM locally, the `Session Manager plugin for AWS CLI` must be installed. You can check if that plugin is already installed by executing the following command:
+
+```
+session-manager-plugin
+```
+
+If the plugin is installed, a successfull message should be returned.
+
+Otherwise, install this plugin as follow (for other OS than MacOS, please refer to [this doc](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html)):
+
+```
+curl "https://s3.amazonaws.com/session-manager-downloads/plugin/latest/mac/sessionmanager-bundle.zip" -o "sessionmanager-bundle.zip"
+unzip sessionmanager-bundle.zip
+sudo ./sessionmanager-bundle/install -i /usr/local/sessionmanagerplugin -b /usr/local/bin/session-manager-plugin
+```
+
+Once that's done, configure your default AWS profile with a profile that can access your EC2 instance (tip: Use `npx switch-profile`), then run the following command:
+
+```
+aws ssm start-session --target <INSTANCE ID>
+```
+
+> __TIP__: Use the instance tag name rather then the instance ID. 

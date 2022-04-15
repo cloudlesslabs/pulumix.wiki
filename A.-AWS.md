@@ -59,9 +59,9 @@
 >	- [AWS Lambda cannot access the public internet](#aws-lambda-cannot-access-the-public-internet)
 >	- [`failed to create '/home/sbx_userxxxx/.pulumi'`](#failed-to-create-homesbx_userxxxxpulumi)
 >	- [no resource plugin 'aws-v4.17.0' found in the workspace or on your $PATH](#no-resource-plugin-aws-v4170-found-in-the-workspace-or-on-your-path)
->	- [AWS Lambda: `IMAGE Launch error: fork/exec /lambda-entrypoint.sh: exec format error`](#aws-lambda:-image-launch-error-forkexec-lambda-entrypointsh-exec-format-error)
->	- [AWS Aurora: `Error creating DB Proxy: InvalidParameterValue: RDS is not authorized to assume service-linked role`](#aws-aurora:-error-creating-db-proxy-invalidparametervalue-rds-is-not-authorized-to-assume-service-linked-role)
->	- [AWS Aurora: `error registering RDS DB Proxy ... InvalidDBInstanceState: DB Instance... is in an unsupported state`](#aws-aurora:-error-registering-rds-db-proxy--invaliddbinstancestate-db-instance-is-in-an-unsupported-state)
+>	- [AWS Lambda: `IMAGE Launch error: fork/exec /lambda-entrypoint.sh: exec format error`](#aws-lambda-image-launch-error-forkexec-lambda-entrypointsh-exec-format-error)
+>	- [AWS Aurora: `Error creating DB Proxy: InvalidParameterValue: RDS is not authorized to assume service-linked role`](#aws-aurora-error-creating-db-proxy-invalidparametervalue-rds-is-not-authorized-to-assume-service-linked-role)
+>	- [AWS Aurora: `error registering RDS DB Proxy ... InvalidDBInstanceState: DB Instance... is in an unsupported state`](#aws-aurora-error-registering-rds-db-proxy--invaliddbinstancestate-db-instance-is-in-an-unsupported-state)
 > * [Annexes](#annexes)
 >	- [AWS recap](#aws-recap)
 >		- [IAM, Policies and co](#iam-policies-and-co)
@@ -410,24 +410,25 @@ This object is the one that is both accessible in the VTL mapping template and p
 
 ## Aurora
 
-> __WARNING__: If both an Aurora cluster and an RDS proxy are provisioned at the same time, the initial `pulumi up` will probably fail
-> with the following error: 
->	```
-> 	registering RDS DB Proxy (xxxxxx/default) Target: InvalidDBInstanceState: DB Instance 
-> 	xxxxxxxxxx is in an unsupported state - CONFIGURING_LOG_EXPORTS, needs to be in [AVAILABLE, MODIFYING, BACKING_UP]
->	```
-> This is because the RDS target can only be created with DB instances that are running. Because the initial setup takes time,
-> the DB instance won't be running by the time the RDS target creation process starts. There is no other option to wait and run
-> `pulumi up` again later.
+> __WARNING__: If both an Aurora cluster and an RDS proxy are provisioned at the same time, the initial `pulumi up` will probably fail with any of the following errors: 
+> ```
+> Error creating DB Proxy: InvalidParameterValue: RDS is not authorized to assume service-linked role... Check your RDS service-linked role and try again
+> ```	
+> or
+> ```
+> error registering RDS DB Proxy (xxxxxx/default) Target: InvalidDBInstanceState: DB Instance xxxxxxxxxx is in an unsupported state - CONFIGURING_LOG_EXPORTS, needs to be in [AVAILABLE, MODIFYING, BACKING_UP]
+> ```
+>
+> This is because the RDS target can only be created with DB instances that are running. Because the initial setup takes time, the DB instance won't be running by the time the RDS target creation process starts. There is no other option to wait and run `pulumi up` again later.
 
 ### Aurora - Basic usage
 
 > WARNING: Once the `masterUsername` is set, it cannot be changed. Attempting to change it will create a delete and replace operation, which is obvioulsy not what you may want. 
 
 ```js
-const { aws:{ rds:{ Aurora } } } = require('@cloudlesslabs/pulumix')
+const { aws:{ rds: { Aurora } } } = require('@cloudlesslabs/pulumix')
 
-const auroraOutput = new Aurora({
+const aurora = new Aurora({
 	name: 'my-db', 
 	engine: 'mysql',
 	availabilityZones: ['ap-southeast-2a', 'ap-southeast-2b', 'ap-southeast-2c'], 
@@ -456,7 +457,7 @@ const auroraOutput = new Aurora({
 
 ### Grant access to EC2 instance
 
-Use the `ec2` function described in the [EC2 with SSM](#ec2-with-ssm) section and the `aurora` function described in the [RDS Aurora](#rds-aurora) section. The important bit in the next sample is the aurora `ingress`, which allows the bastion to access Aurora:
+Use the `EC2` class described in the [EC2 with SSM](#ec2-with-ssm) section and the `Aurora` class described in the [RDS Aurora](#rds-aurora) section. The important bit in the next sample is the aurora `ingress`, which allows the bastion to access Aurora:
 
 ```js
 ingress:[
@@ -465,7 +466,16 @@ ingress:[
 ```
 
 ```js
-const { aws:{ EC2, rds:{ Aurora } } } = require('@cloudlesslabs/pulumix')
+const { aws:{ EC2, SecurityGroup, rds: { Aurora } } } = require('@cloudlesslabs/pulumix')
+
+// Security group for Bastion host
+const ec2Name = `${PROJECT}-bastion`
+const bastionSg = new SecurityGroup({ 
+	name: ec2Name,
+	description: `Identifies the bastion host ${ec2Name}.`,
+	vpcId: vpc.id, 
+	tags
+})
 
 // Bastion server
 const ec2Name = `${PROJECT}-rds-bastion`
@@ -474,18 +484,20 @@ const bastion = new EC2({
 	name: ec2Name,
 	ami, 
 	instanceType, 
-	availabilityZone: vpc.availabilityZones[0], 
-	subnetId: vpc.publicSubnetIds[0],
+	availabilityZone: vpc.privateSubnets[0].availabilityZone, 
+	vpcSecurityGroupIds: [bastionSg.id],
+	subnetId: vpc.privateSubnets[0].id,
 	publicKey,
-	toggleSSM: true,
-	ssmVpcId:vpc.id,
-	ssmVpcSecurityGroupId: vpc.defaultSecurityGroupId,
+	ssm:{ 
+		vpcId: vpc.id,
+		vpcDefaultSecurityGroupId: vpc.defaultSecurityGroupId
+	},
 	tags
 })
 
 // Aurora
 const { backupRetentionPeriod, instanceSize, instanceNbr } = config.requireObject('aurora')
-const auroraOutput = new Aurora({
+const aurora = new Aurora({
 	name: PROJECT, 
 	engine: 'mysql',
 	availabilityZones: vpc.availabilityZones, 
