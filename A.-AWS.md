@@ -448,6 +448,8 @@ const aurora = new Aurora({
 	],
 	protect:false, 
 	publicAccess:false,
+	allowMajorVersionUpgrade: false, // Optional. Default false.
+	applyImmediately: true, // Optional. Default true.
 	tags: {
 		Project:'my-project',
 		Env: 'dev'
