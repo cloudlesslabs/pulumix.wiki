@@ -430,7 +430,9 @@ const { aws:{ rds: { Aurora } } } = require('@cloudlesslabs/pulumix')
 
 const aurora = new Aurora({
 	name: 'my-db', 
-	engine: 'mysql',
+	engine: 'mysql', // Valid values: 'mysql' or 'post',
+	engineVersion: '8.0',
+	auroraMySqlVersion: '3.02.0',
 	availabilityZones: ['ap-southeast-2a', 'ap-southeast-2b', 'ap-southeast-2c'], 
 	backupRetentionPeriod: 30, // 30 days
 	auth: {
@@ -453,7 +455,29 @@ const aurora = new Aurora({
 })
 ```
 
-> Notice that we're adding an `ingress` rule that gives access to an EC2 instance. In practice, create a dedicated security group to access the RDS cluster, then add this SG to any system that needs access. 
+> _NOTES_: This example uses an `ingress` rule that gives access to an EC2 instance. In practice, create a dedicated security group to access the RDS cluster, then add this SG to any system that needs access. 
+
+##### `engineVersion`
+
+For example, `'8.0'` for MySQL or `'13.6'` for PostgreSQL. For PostgreSQL, simply use the standard PostgreSQL version. You can list them via this command:
+
+```
+aws rds describe-db-engine-versions --engine aurora-postgresql --query '*[].[EngineVersion]' --output text --region your-AWS-Region
+```
+
+For MySQL, as of 2022, only 3 versions are supported: 
+- `5.6`
+- `5.7`
+- `8.0`
+
+##### `auroraMySqlVersion`
+
+> For example `2.10.2` for MySQL 5.6 or 5.7 and `3.02.0` MySQL 8.0.
+
+Aurora created its own MySQL versions compatible with the community versions. As of 2022, 3 major versions exist: 1,2, and 3. The exact mapping between those Aurora specific version and the community versions are listed here:
+- Aurora version 1: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraMySQLReleaseNotes/AuroraMySQL.Updates.11Updates.html
+- Aurora version 2: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraMySQLReleaseNotes/AuroraMySQL.Updates.20Updates.html
+- Aurora version 3: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraMySQLReleaseNotes/AuroraMySQL.Updates.30Updates.html
 
 ### Grant access to EC2 instance
 
@@ -500,6 +524,8 @@ const { backupRetentionPeriod, instanceSize, instanceNbr } = config.requireObjec
 const aurora = new Aurora({
 	name: PROJECT, 
 	engine: 'mysql',
+	engineVersion: '8.0',
+	auroraMySqlVersion: '3.02.0',
 	availabilityZones: vpc.availabilityZones, 
 	backupRetentionPeriod,
 	auth: {
@@ -547,6 +573,8 @@ Use the `proxy` property. When this feature is enabled, an additional security g
 const auroraOutput = new Aurora({
 	name: 'my-db', 
 	engine: 'mysql',
+	engineVersion: '8.0',
+	auroraMySqlVersion: '3.02.0',
 	availabilityZones: ['ap-southeast-2a', 'ap-southeast-2b', 'ap-southeast-2c'], 
 	backupRetentionPeriod: 30, // 30 days
 	auth: {
