@@ -440,7 +440,7 @@ const aurora = new Aurora({
 		masterPassword: process.env.DB_PASSWORD, 
 	}, 
 	instanceNbr: 1, 
-	instanceSize: 'db.t2.small', 
+	instanceSize: 'db.t3.medium', // 'db.t2.small' does not support MySQL 8.0
 	vpcId: 'vpc-1234',
 	subnetIds: ['subnet-1234', 'subnet-4567'],
 	ingress:[
@@ -457,7 +457,9 @@ const aurora = new Aurora({
 })
 ```
 
-> _NOTES_: This example uses an `ingress` rule that gives access to an EC2 instance. In practice, create a dedicated security group to access the RDS cluster, then add this SG to any system that needs access. 
+> _NOTES_: 
+>	- This example uses an `ingress` rule that gives access to an EC2 instance. In practice, create a dedicated security group to access the RDS cluster, then add this SG to any system that needs access. 
+>	- Not all `instanceSize` support the `engineVersion`. Please refer to this documentation to check which instance size supports which engine version: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Concepts.DBInstanceClass.html#Concepts.DBInstanceClass.Support
 
 ##### `engineVersion`
 
@@ -584,7 +586,7 @@ const auroraOutput = new Aurora({
 		masterPassword: process.env.DB_PASSWORD, 
 	}, 
 	instanceNbr: 1, 
-	instanceSize: 'db.t2.small', 
+	instanceSize: 'db.t3.medium', // 'db.t2.small' does not support MySQL 8.0
 	vpcId: 'vpc-1234',
 	subnetIds: ['subnet-1234', 'subnet-4567'],
 	ingress:[
