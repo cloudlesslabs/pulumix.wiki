@@ -7,7 +7,7 @@
 > * [AWS Lambda: `IMAGE Launch error: fork/exec /lambda-entrypoint.sh: exec format error`](#aws-lambda-image-launch-error-forkexec-lambda-entrypointsh-exec-format-error)
 > * [AWS Aurora: `Error creating DB Proxy: InvalidParameterValue: RDS is not authorized to assume service-linked role`](#aws-aurora-error-creating-db-proxy-invalidparametervalue-rds-is-not-authorized-to-assume-service-linked-role)
 > * [AWS Aurora: `error registering RDS DB Proxy ... InvalidDBInstanceState: DB Instance... is in an unsupported state`](#aws-aurora-error-registering-rds-db-proxy--invaliddbinstancestate-db-instance-is-in-an-unsupported-state)
-> * [No 'docker' command available on PATH: Please install to use container 'build' mode](#no-docker-command-available-on-path-please-install-to-use-container-build-mode)
+> * [Docker: `No 'docker' command available on PATH: Please install to use container 'build' mode`](#docker-no-docker-command-available-on-path-please-install-to-use-container-build-mode)
 
 # Terminal utilities are failing with timeout errors `ETIMEDOUT`
 
@@ -48,7 +48,7 @@ Please refer to warning in the [Enabling RDS proxy](https://github.com/cloudless
 
 Please refer to warning in the [Enabling RDS proxy](https://github.com/cloudlesslabs/pulumix/wiki/A.-AWS#enabling-rds-proxy) section.
 
-# No 'docker' command available on PATH: Please install to use container 'build' mode
+# Docker: `No 'docker' command available on PATH: Please install to use container 'build' mode`
 
 This message is misleading. It can either mean that:
 - the `docker` CLI is not installed on your machine or;
