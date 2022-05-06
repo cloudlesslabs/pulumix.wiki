@@ -127,6 +127,7 @@ const PRODUCT_STACK = `your-product-stack/${ENV}`
 const productStack = new pulumi.StackReference(PRODUCT_STACK)
 const productApi = productStack.getOutput('lambda')
 
+
 const main = async () => {
 	const tags = {
 		Project: PROJ,
@@ -152,7 +153,7 @@ const main = async () => {
 		}`
 
 	// Create the GraphQL API with its Schema.
-	const graphql = await appSync.api({
+	const graphql = new appSync.Api({
 		name: PROJECT, 
 		description: `Lineup ${ENV} GraphQL API`, 
 		schema, 
@@ -209,7 +210,7 @@ module.exports = main()
 
 > NOTE: The sample above is similar to:
 ```js
-const graphql = await appSync.api({
+const graphql = new appSync.Api({
 	// ...
 	authConfig: {
 		apiKey: true
@@ -258,7 +259,7 @@ const main = async () => {
 		}`
 
 	// Create the GraphQL API with its Schema.
-	const graphql = await appSync.api({
+	const graphql = new appSync.Api({
 		name: PROJECT, 
 		description: `Lineup ${ENV} GraphQL API`, 
 		schema, 
@@ -304,7 +305,7 @@ module.exports = main()
 Use the `authConfig` property. For example, Cognito:
 
 ```js
-const graphql = await appSync.api({
+const graphql = new appSync.Api({
 	name: 'my-api', 
 	description: `My GraphQL API`, 
 	schema:`
@@ -688,7 +689,7 @@ const { aws:{ lambda, rds:{ policy: { createConnectPolicy } } } } = require('@cl
 
 const rdsAccessPolicy = createConnectPolicy({ name:`my-project-access-rds`, rdsArn:proxy.arn })
 
-const lambdaOutput = await lambda.fn({
+const lambdaOutput = new lambda.Lambda({
 	//...
 	policies:[rdsAccessPolicy],
 	//...
@@ -799,7 +800,7 @@ The URL for this new image is inside the `image.imageValue` property.
 ```js
 const { aws:{ ecr } } = require('@cloudlesslabs/pulumix')
 
-const myImage = await ecr.image({ 
+const myImage = new ecr.Image({ 
 	name: 'my-image',
 	tag: 'v2',
 	dir: path.resolve('./app')
@@ -812,7 +813,7 @@ Where `myImage` is structured as follow:
 - `lifecyclePolicy`: Output object with the lifecycle policy.
 
 ```js
-const myImage = await ecr.image({ 
+const myImage = new ecr.Image({ 
 	name: 'my-image',
 	tag: 'v3',
 	dir: path.resolve('./app'),
@@ -840,7 +841,7 @@ const myImage = await ecr.image({
 By default, repositories are private. To make them public, use:
 
 ```js
-const myImage = await ecr.image({ 
+const myImage = new ecr.Image({ 
 	name: 'my-image',
 	tag: 'v3',
 	dir: path.resolve('./app'),
@@ -928,7 +929,7 @@ const main = async () => {
 	})
 
 	// Lambda
-	const lambdaOutput = await lambda.fn({
+	const lambdaOutput = new lambda.Lambda({
 		name: PROJECT,
 		fn: {
 			runtime: 'nodejs12.x', 
@@ -982,7 +983,7 @@ This is why `@cloudlesslabs/pulumix` uses the `arm64` architecture as default ra
 const { resolve } = require('path')
 const { aws:{ lambda } } = require('@cloudlesslabs/pulumix')
 
-lambda.fn({
+new lambda.Lambda({
 	name: 'my-lambda',
 	architecture: 'x86_64', // Default is 'arm64'
 	fn: {
@@ -998,9 +999,9 @@ __IMPORTANT__: When using Docker, please make sure that your image uses the same
 
 ```js
 const { resolve } = require('path')
-const { aws:{ lambda } } = require('@cloudlesslabs/pulumix')
+const { unwrap, aws:{ lambda } } = require('@cloudlesslabs/pulumix')
 
-lambda.fn({
+const l = new lambda.Lambda({
 	name: 'my-lambda',
 	fn: {
 		runtime: 'nodejs12.x', 	
@@ -1015,10 +1016,12 @@ lambda.fn({
 		Project: 'my-project',
 		Env: 'dev'
 	}
-}).then(output => {
-	console.log(output.lambda)
-	console.log(output.role)
-	console.log(output.logGroup)
+})
+
+unwrap(l).apply(v => {
+	console.log(v.lambda)
+	console.log(v.role)
+	console.log(v.logGroup)
 })
 ```
 
@@ -1103,33 +1106,31 @@ const tags = {
 	Region: REGION
 }
 
-const main = async () => {
-	const lambdaOutput = await lambda.fn({
-		name: PROJECT,
-		fn: {
-			runtime: 'nodejs12.x', 	
-			dir: resolve('./app')
-		},
-		timeout:30, 
-		memorySize:128,  
-		tags
-	})
+const lambdaOutput = new lambda.Lambda({
+	name: PROJECT,
+	fn: {
+		runtime: 'nodejs12.x', 	
+		dir: resolve('./app')
+	},
+	timeout:30, 
+	memorySize:128,  
+	tags
+})
 
-	// API GATEWAY: https://www.pulumi.com/docs/reference/pkg/nodejs/pulumi/awsx/apigateway/
-	const api = new awsx.apigateway.API(PROJECT, {
-		routes: [
-			{
-				method: 'GET', 
-				path: '/{subFolder}/{subSubFolders+}', 
-				eventHandler: lambdaOutput.lambda
-			}
-		]
-	})
+// API GATEWAY: https://www.pulumi.com/docs/reference/pkg/nodejs/pulumi/awsx/apigateway/
+const api = new awsx.apigateway.API(PROJECT, {
+	routes: [
+		{
+			method: 'GET', 
+			path: '/{subFolder}/{subSubFolders+}', 
+			eventHandler: lambdaOutput.lambda
+		}
+	]
+})
 
-	return api.url
-}
+// api.url
 
-module.exports = main()
+module.exports = api
 ```
 
 ### Configuring Cloudwatch
@@ -1139,7 +1140,7 @@ Cloudwatch could be set up via policies as explained in the [next section](#conf
 ```js
 const { aws:{ lambda } } = require('@cloudlesslabs/pulumix')
 
-const lambdaOutput = await lambda.fn({
+const lambdaOutput = new lambda.Lambda({
 	// ...
 	cloudwatch: true,
 	logsRetentionInDays: 7 // This is optional. The default is 0 (i.e., never expires). 
@@ -1175,7 +1176,7 @@ const cloudWatchPolicy = new aws.iam.Policy(PROJECT, {
 	})
 })
 
-const lambdaOutput = await lambda.fn({
+const lambdaOutput = new lambda.Lambda({
 	name: PROJECT,
 	fn: {
 		runtime: 'nodejs12.x', 
@@ -1190,7 +1191,7 @@ const lambdaOutput = await lambda.fn({
 
 > TIPS: Leverage existing AWS Managed policies instead of creating your own each time (use `npx get-policies` to find them). This example could be re-written as follow:
 > ```js
-> const lambdaOutput = await lambda.fn({
+> const lambdaOutput = new lambda.Lambda({
 > 	name: PROJECT,
 > 	fn: {
 >		runtime: 'nodejs12.x', 
@@ -1205,7 +1206,7 @@ const lambdaOutput = await lambda.fn({
 >
 > Because enabling CloudWatch on a Lambda is so common, this policy can be automatically toggled as follow:
 >```js
-> const lambdaOutput = await lambda.fn({
+> const lambdaOutput = new lambda.Lambda({
 > 	// ...
 > 	cloudwatch: true,
 > 	logsRetentionInDays: 7 // This is optional. The default is 0 (i.e., never expires). 
@@ -1233,7 +1234,7 @@ new aws.lambda.Permission(name, {
 const { aws:{ lambda } } = require('@cloudlesslabs/pulumix')
 const { resolve } = require('path')
 
-const lambdaOutput = await lambda.fn({
+const lambdaOutput = new lambda.Lambda({
 	name: 'my-example',
 	fn: {
 		runtime: 'nodejs12.x', 
@@ -1268,7 +1269,7 @@ By default, the event object sent to the Lambda is similar to this:
 This object can be fully replaced with your own via the optional `schedule.payload` property:
 
 ```js
-const lambdaOutput = await lambda.fn({
+const lambdaOutput = new lambda.Lambda({
 	name: 'my-example',
 	fn: {
 		runtime: 'nodejs12.x', 
@@ -1341,7 +1342,7 @@ const ENV = pulumi.getStack()
 const PROJ = pulumi.getProject()
 const PROJECT = `${PROJ}-${ENV}`
 
-const lambdaOutput = await lambda.fn({
+const lambdaOutput = new lambda.Lambda({
 	name: PROJECT,
 	fn: {
 		dir: resolve('./app'),
@@ -1449,44 +1450,41 @@ const tags = {
 	Region: REGION
 }
 
-const main = async () => {
-	const lambdaLayerOutput1 = await lambda.layer({
-		name: `${PROJECT}-layer-01`,
-		description: 'Includes puffy',
-		runtime: RUNTIME, 	
-		dir: resolve('./layers/layer01'),
-		tags
-	})
-	const lambdaLayerOutput2 = await lambda.layer({
-		name: `${PROJECT}-layer-02`,
-		description: 'Do something else',
-		runtime: RUNTIME, 	
-		dir: resolve('./layers/layer02'),
-		tags
-	})
+const lambdaLayerOutput1 = new lambda.Layer({
+	name: `${PROJECT}-layer-01`,
+	description: 'Includes puffy',
+	runtime: RUNTIME, 	
+	dir: resolve('./layers/layer01'),
+	tags
+})
+const lambdaLayerOutput2 = new lambda.Layer({
+	name: `${PROJECT}-layer-02`,
+	description: 'Do something else',
+	runtime: RUNTIME, 	
+	dir: resolve('./layers/layer02'),
+	tags
+})
 
-	const lambdaOutput = await lambda.fn({
-		name: PROJECT,
-		fn: {
-			runtime: RUNTIME, 	
-			dir: resolve('./app')
-		},
-		layers:[
-			lambdaLayerOutput1.arn,
-			lambdaLayerOutput2.arn
-		],
-		timeout:30, 
-		memorySize:128,  
-		tags
-	})
+const lambdaOutput = new lambda.Lambda({
+	name: PROJECT,
+	fn: {
+		runtime: RUNTIME, 	
+		dir: resolve('./app')
+	},
+	layers:[
+		lambdaLayerOutput1.arn,
+		lambdaLayerOutput2.arn
+	],
+	timeout:30, 
+	memorySize:128,  
+	tags
+})
 
-	return {
-		lambda: lambdaOutput,
-		lambdaLayer: lambdaLayerOutput1
-	}
+module.exports = {
+	lambda: lambdaOutput,
+	lambdaLayer: lambdaLayerOutput1
 }
 
-module.exports = main()
 ```
 
 Lambda file:
@@ -1542,7 +1540,7 @@ module.exports = {
 To publish the latest deployment to a new version, use the `publish` property:
 
 ```js
-const lambdaOutput = await lambda.fn({
+const lambdaOutput = new lambda.Lambda({
 	name: PROJECT,
 	fn: {
 		runtime: RUNTIME, 	
@@ -1853,17 +1851,13 @@ console.log(sg)
 ```js
 const { aws: { ssm } } = require('@cloudlesslabs/pulumix')
 
-const main = async () => {
-	// Full parameters list at https://www.pulumi.com/registry/packages/aws/api-docs/ssm/parameter/
-	const foo = await ssm.parameterStore.parameter({
-		name: 'foo',
-		value: { hello:'world' }
-	})
+// Full parameters list at https://www.pulumi.com/registry/packages/aws/api-docs/ssm/parameter/
+const foo = new ssm.parameterStore.Parameter({
+	name: 'foo',
+	value: { hello:'world' }
+})
 
-	return foo
-}
-
-main()
+module.exports = foo
 ```
 
 To retrieve a value from Parameter store:
