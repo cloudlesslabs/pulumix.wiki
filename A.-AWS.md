@@ -109,7 +109,7 @@ To learn more about the `identity` object, please refer to the [Cognito `$contex
 
 ```js
 const pulumi = require('@pulumi/pulumi')
-const { resolve, aws: { appSync } } = require('@cloudlesslabs/pulumix')
+const { resolve, aws: { appSync } } = require('@cloudlessopenlabs/pulumix')
 
 const ENV = pulumi.getStack()
 const PROJ = pulumi.getProject()
@@ -216,7 +216,7 @@ Because AppSync resolvers that use Lambda data source can be straightforward (mo
 
 ```js
 const pulumi = require('@pulumi/pulumi')
-const { resolve, aws: { appSync } } = require('@cloudlesslabs/pulumix')
+const { resolve, aws: { appSync } } = require('@cloudlessopenlabs/pulumix')
 
 const ENV = pulumi.getStack()
 const PROJ = pulumi.getProject()
@@ -419,7 +419,7 @@ This object is the one that is both accessible in the VTL mapping template and p
 > WARNING: Once the `masterUsername` is set, it cannot be changed. Attempting to change it will create a delete and replace operation, which is obvioulsy not what you may want. 
 
 ```js
-const { aws:{ rds: { Aurora } } } = require('@cloudlesslabs/pulumix')
+const { aws:{ rds: { Aurora } } } = require('@cloudlessopenlabs/pulumix')
 
 const aurora = new Aurora({
 	name: 'my-db', 
@@ -487,7 +487,7 @@ ingress:[
 ```
 
 ```js
-const { aws:{ EC2, SecurityGroup, rds: { Aurora } } } = require('@cloudlesslabs/pulumix')
+const { aws:{ EC2, SecurityGroup, rds: { Aurora } } } = require('@cloudlessopenlabs/pulumix')
 
 // Security group for Bastion host
 const ec2Name = `${PROJECT}-bastion`
@@ -677,7 +677,7 @@ const db = mysql.createPool({
 ##### Configure a `rds-db:connect` action on the IAM role
 
 ```js
-const { aws:{ lambda, rds:{ policy: { createConnectPolicy } } } } = require('@cloudlesslabs/pulumix')
+const { aws:{ lambda, rds:{ policy: { createConnectPolicy } } } } = require('@cloudlessopenlabs/pulumix')
 
 const rdsAccessPolicy = createConnectPolicy({ name:`my-project-access-rds`, rdsArn:proxy.arn })
 
@@ -726,7 +726,7 @@ The next sample shows how to provision an EC2 bastion host secured via SSM in a 
 Also, notice that we are passing the RSA public key to this instance. This will set up the RSA key for the `ec2-user` SSH user. The RSA private key is intended to be shared to any engineer that needs to establish a secured SSH tunnel between their local machine and this bastion host. Private RSA keys are usually not supposed to be shared lightly, but in this case, the security and accesses are managed by SSM, which relaxes the restrictions around sharing the RSA private key. For more details about SSH tunneling with SSM, please refer to this document: https://gist.github.com/nicolasdao/4808f0a1e5e50fdd29ede50d2e56024d#ssh-tunnel-to-private-rds-instances.
 
 ```js
-const { aws: { EC2 } } = require('@cloudlesslabs/pulumix')
+const { aws: { EC2 } } = require('@cloudlessopenlabs/pulumix')
 const { getPubKeySync } = require('./src/ssh')
 
 const EC2_SHELL = `#!/bin/bash
@@ -790,7 +790,7 @@ The URL for this new image is inside the `image.imageValue` property.
 ## ECR
 
 ```js
-const { aws:{ ecr } } = require('@cloudlesslabs/pulumix')
+const { aws:{ ecr } } = require('@cloudlessopenlabs/pulumix')
 
 const myImage = new ecr.Image({ 
 	name: 'my-image',
@@ -866,7 +866,7 @@ const myImage = new ecr.Image({
 ### Mounting an EFS access point on a Lambda
 ```js
 const pulumi = require('@pulumi/pulumi')
-const { aws:{ securityGroup, vpc, lambda, efs } } = require('@cloudlesslabs/pulumix')
+const { aws:{ securityGroup, vpc, lambda, efs } } = require('@cloudlessopenlabs/pulumix')
 const { resolve } = require('path')
 
 const ENV = pulumi.getStack()
@@ -969,11 +969,11 @@ It is important to know the key design principles behind AWS Lambdas before usin
 
 As of 29 of September 2021, [ARM-based lambdas are powered by the AWS Graviton2 processor](https://aws.amazon.com/blogs/aws/aws-lambda-functions-powered-by-aws-graviton2-processor-run-your-functions-on-arm-and-get-up-to-34-better-price-performance/). This results in a significantly better of performance/price ratio. 
 
-This is why `@cloudlesslabs/pulumix` uses the `arm64` architecture as default rather than `x86_64` (which is the normal AWS SDK and Pulumi default). This configuration can be changed via the `architecture` property:
+This is why `@cloudlessopenlabs/pulumix` uses the `arm64` architecture as default rather than `x86_64` (which is the normal AWS SDK and Pulumi default). This configuration can be changed via the `architecture` property:
 
 ```js
 const { resolve } = require('path')
-const { aws:{ lambda } } = require('@cloudlesslabs/pulumix')
+const { aws:{ lambda } } = require('@cloudlessopenlabs/pulumix')
 
 new lambda.Lambda({
 	name: 'my-lambda',
@@ -991,7 +991,7 @@ __IMPORTANT__: When using Docker, please make sure that your image uses the same
 
 ```js
 const { resolve } = require('path')
-const { unwrap, aws:{ lambda } } = require('@cloudlesslabs/pulumix')
+const { unwrap, aws:{ lambda } } = require('@cloudlessopenlabs/pulumix')
 
 const l = new lambda.Lambda({
 	name: 'my-lambda',
@@ -1085,7 +1085,7 @@ exports.handler = async ev => {
 const pulumi = require('@pulumi/pulumi')
 const aws = require('@pulumi/aws')
 const { resolve } = require('path')
-const { aws:{ lambda } } = require('@cloudlesslabs/pulumix')
+const { aws:{ lambda } } = require('@cloudlessopenlabs/pulumix')
 
 const ENV = pulumi.getStack()
 const PROJ = pulumi.getProject()
@@ -1130,7 +1130,7 @@ module.exports = api
 Cloudwatch could be set up via policies as explained in the [next section](#configuring-iam-policies-to-enable-lambda-access-to-other-resources), but because this setup is common, we've added support for it via the Lambda API:
 
 ```js
-const { aws:{ lambda } } = require('@cloudlesslabs/pulumix')
+const { aws:{ lambda } } = require('@cloudlessopenlabs/pulumix')
 
 const lambdaOutput = new lambda.Lambda({
 	// ...
@@ -1223,7 +1223,7 @@ new aws.lambda.Permission(name, {
 ### Scheduling a lambda
 
 ```js
-const { aws:{ lambda } } = require('@cloudlesslabs/pulumix')
+const { aws:{ lambda } } = require('@cloudlessopenlabs/pulumix')
 const { resolve } = require('path')
 
 const lambdaOutput = new lambda.Lambda({
@@ -1328,7 +1328,7 @@ __WARNING__: You must make sure that the Docker image is compatible with the Lam
 ```js
 const pulumi = require('@pulumi/pulumi')
 const { resolve } = require('path')
-const { aws:{ lambda } } = require('@cloudlesslabs/pulumix')
+const { aws:{ lambda } } = require('@cloudlessopenlabs/pulumix')
 
 const ENV = pulumi.getStack()
 const PROJ = pulumi.getProject()
@@ -1428,7 +1428,7 @@ Pulumi file `index.js`:
 const pulumi = require('@pulumi/pulumi')
 const aws = require('@pulumi/aws')
 const { resolve } = require('path')
-const { aws:{ lambda } } = require('@cloudlesslabs/pulumix')
+const { aws:{ lambda } } = require('@cloudlessopenlabs/pulumix')
 
 const ENV = pulumi.getStack()
 const PROJ = pulumi.getProject()
@@ -1680,7 +1680,7 @@ const lambdaRolePolicyAttachment = new aws.iam.RolePolicyAttachment(`attached-po
 ### Creating a public bucket for hosting a static website
 
 ```js
-const { aws:{ s3 }, resolve } = require('@cloudlesslabs/pulumix')
+const { aws:{ s3 }, resolve } = require('@cloudlessopenlabs/pulumix')
 
 const createBucket = async name => {
 	const { bucket } = await s3.bucket({
@@ -1723,7 +1723,7 @@ The following example syncs the files stored under the `./app/public` folder and
 
 ```js
 const pulumi = require('@pulumi/pulumi')
-const { resolve, aws: { s3 } } = require('@cloudlesslabs/pulumix')
+const { resolve, aws: { s3 } } = require('@cloudlessopenlabs/pulumix')
 const { join } = require('path')
 
 const ENV = pulumi.getStack()
@@ -1795,7 +1795,7 @@ const main = async () => {
 ### Getting stored secrets
 
 ```js
-const { aws:{ secret } } = require('@cloudlesslabs/pulumix')
+const { aws:{ secret } } = require('@cloudlessopenlabs/pulumix')
 
 secret.get('my-secret-name').then(({ version, data }) => {
 	console.log(version)
@@ -1841,7 +1841,7 @@ console.log(sg)
 #### Storing and retrieving data with Parameter Store
 
 ```js
-const { aws: { ssm } } = require('@cloudlesslabs/pulumix')
+const { aws: { ssm } } = require('@cloudlessopenlabs/pulumix')
 
 // Full parameters list at https://www.pulumi.com/registry/packages/aws/api-docs/ssm/parameter/
 const foo = new ssm.parameterStore.Parameter({
@@ -1855,7 +1855,7 @@ module.exports = foo
 To retrieve a value from Parameter store:
 
 ```js
-const { aws: { ssm } } = require('@cloudlesslabs/pulumix')
+const { aws: { ssm } } = require('@cloudlessopenlabs/pulumix')
 
 const main = async () => {
 	const { version, value } = await ssm.parameterStore.get({ name:'foo', version:2, json:true })
@@ -1871,7 +1871,7 @@ const main = async () => {
 To store or update data in Parameter Store without using Pulumi:
 
 ```js
-const { aws: { ssm } } = require('@cloudlesslabs/pulumix')
+const { aws: { ssm } } = require('@cloudlessopenlabs/pulumix')
 
 const main = async () => {
 	// Full parameters list at https://www.pulumi.com/registry/packages/aws/api-docs/ssm/parameter/
@@ -1904,7 +1904,7 @@ When the version is not used with the parameter store's ID, the latest version i
 By default, this uitility creates a policy that allows the step-function to invoke any lambda. 
 
 ```js
-const { aws: { stepFunction } } = require('@cloudlesslabs/pulumix')
+const { aws: { stepFunction } } = require('@cloudlessopenlabs/pulumix')
 
 const main = async () => {
 	const preProvision = await stepFunction.stateMachine({
