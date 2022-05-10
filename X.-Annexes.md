@@ -114,7 +114,8 @@ This sections describe 2 categories of NPM scripts:
 		"blast": "func() { pulumi destroy -s YOUR_ORG/$1; }; func",
 		"clean": "func() { cp Pulumi.$1.yaml Pulumi.$1.backup.yaml; pulumi stack rm YOUR_ORG/$1; cp Pulumi.$1.backup.yaml Pulumi.$1.yaml; rm -rf Pulumi.$1.backup.yaml; }; func",
 		"import": "func() { pulumi stack export -s YOUR_ORG/$1 > stack.json; }; func",
-		"export": "func() { pulumi stack import -s YOUR_ORG/$1 --file stack.json; }; func"
+		"export": "func() { pulumi stack import -s YOUR_ORG/$1 --file stack.json; }; func",
+		...
 	}
 }
 ```
@@ -140,14 +141,21 @@ This sections describe 2 categories of NPM scripts:
 ```js
 {
 	"scripts": {
-		"id": "func() { aws ec2 describe-instances --region ap-southeast-2 --filter \"Name=tag:Name,Values=your-project-name-$1\" --query \"Reservations[].Instances[?State.Name == 'running'].InstanceId[]\" --output text; }; func",
-		"rds": "func(){ aws rds describe-db-clusters --region ap-southeast-2 --query 'DBClusters[].{DBClusterIdentifier:DBClusterIdentifier,Endpoint:Endpoint,ReaderEndpoint:ReaderEndpoint} | [?DBClusterIdentifier == `your-project-name'$1'`]' | grep -Eo '\"Endpoint\":\\s\"(.*?)\\.com' | cut -c 14-; };func",
+		"id": "func() { aws ec2 describe-instances --region ap-southeast-2 --filter \"Name=tag:Name,Values=name-tag-on-EC2-$1\" --query \"Reservations[].Instances[?State.Name == 'running'].InstanceId[]\" --output text; }; func",
+		"rds": "func(){ aws rds describe-db-clusters --region ap-southeast-2 --query 'DBClusters[].{DBClusterIdentifier:DBClusterIdentifier,Endpoint:Endpoint,ReaderEndpoint:ReaderEndpoint} | [?DBClusterIdentifier == `rds-cluster-name-'$1'`]' | grep -Eo '\"Endpoint\":\\s\"(.*?)\\.com' | cut -c 14-; };func",
 		"ssh": "func() { aws ssm start-session --region ap-southeast-2 --target $(npm run id $1 | tail -1); }; func",
-		"pf": "func(){ echo Forwarding traffic from local port $2 to $1 EC2 on port 22; aws ssm start-session --region ap-southeast-2 --target $(npm run id $1 | tail -1) --document-name AWS-StartPortForwardingSession --parameters '{\"portNumber\":[\"22\"], \"localPortNumber\":[\"'$2'\"]}'; };func"
+		"pf": "func(){ echo Forwarding traffic from local port $2 to $1 EC2 on port 22; aws ssm start-session --region ap-southeast-2 --target $(npm run id $1 | tail -1) --document-name AWS-StartPortForwardingSession --parameters '{\"portNumber\":[\"22\"], \"localPortNumber\":[\"'$2'\"]}'; };func",
+		"conn": "func(){ ssh ec2-user@localhost -p $3 -N -L $2:$(npm run rds $1 | tail -1):3306 -i ~/.ssh/your_id_rsa; }; func",
+		...
 	}
 }
 ```
 
+Where the following tokens must be replaced with your own:
+- `name-tag-on-EC2`: The bastion server is supposed to run in an EC2 instance that has a `Name` tag that uses this naming convention: `<name-tag-on-EC2>-${env}`.
+- `rds-cluster-name`: The RDS cluster name should uses this naming convention: `<rds-cluster-name>-${env}`.
+
+Commands description:
 - `npm run id dev`: Gets the EC2 instance ID. __IMPORTANT NOTE:__ This script assumes that:
 	- The EC2 instance has been tagged with a `Name`, and that name is configured in that script.
 	- The region is `ap-southeast-2`. Change this if that's not the case.
@@ -155,8 +163,12 @@ This sections describe 2 categories of NPM scripts:
 	- The region is `ap-southeast-2`. Change this if that's not the case.
 - `npm run ssh dev`: SSH to the EC2 instance via SSM session manager. __IMPORTANT NOTE:__ This script assumes that:
 	- The region is `ap-southeast-2`. Change this if that's not the case.
-- `npm run pf dev 9999`: Starts a port-forwarding session via SSM. Traffic sent to 127.0.0.1:9999 is forwarded to the EC2 on port 22. __IMPORTANT NOTE:__ This script assumes that:
+- `npm run pf dev 9999`: Starts a port-forwarding session via SSM. Traffic sent to `127.0.0.1:9999` is forwarded to the EC2 on port 22. __IMPORTANT NOTE:__ This script assumes that:
 	- The region is `ap-southeast-2`. Change this if that's not the case.
+- `npm run conn dev 3306 9999`: Starts a port-forwarding from `127.0.0.1:3306` to `127.0.0.1:9999`. Then, the traffic is sent via SSM to the bastion server where it forwarded to RDS. This command is usefull if you wish to test your SQL code locally. __IMPORTANT NOTE:__ This script assumes that:
+	- The region is `ap-southeast-2`. Change this if that's not the case.
+	- `npm run pf dev 9999` has been executed on another process to establish the secure connection via SSM on port `9999`.
+	- There is a valid private RSA key in path `~/.ssh/your_id_rsa`.
 
 > To learn how to configure Table Plus for port-forwarding, please refer to the [Connecting TablePlus to RDS with SSH port-forwarding using AWS SSM](#connecting-tableplus-to-rds-with-ssh-port-forwarding-using-aws-ssm) section.
 

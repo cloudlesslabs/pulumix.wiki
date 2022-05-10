@@ -119,85 +119,78 @@ const PRODUCT_STACK = `your-product-stack/${ENV}`
 const productStack = new pulumi.StackReference(PRODUCT_STACK)
 const productApi = productStack.getOutput('lambda')
 
-
-const main = async () => {
-	const tags = {
-		Project: PROJ,
-		Env: ENV
-	}
-
-	const productLambda = await resolve(productApi.lambda)
-
-	const schema = `
-		type Product {
-			id: ID!
-			name: String
-		}
-		type User {
-			id: ID!
-		}
-		type Query {
-			products(id: Int, name: String): [Product]
-			users: [User]
-		}
-		schema {
-			query: Query
-		}`
-
-	// Create the GraphQL API with its Schema.
-	const graphql = new appSync.Api({
-		name: PROJECT, 
-		description: `Lineup ${ENV} GraphQL API`, 
-		schema, 
-		resolver: {
-			// Add all the lambda that are used as data source must be listed here
-			// in order to configure access from this GraphQL API.
-			lambdaArns:[productLambda.arn] 
-		},
-		cloudwatch: true, 
-		tags
-	})
-
-	// Create a data source to retrieve and store data.
-	const dataSource = await appSync.dataSource({ 
-		name: PROJECT, 
-		api: {
-			id: graphql.api.id,
-			roleArn: graphql.roleArn
-		}, 
-		functionArn: productLambda.arn, 
-		tags 
-	})
-
-	// Create a VTL resolver that can bridge between a field and data source.
-	const productResolver = await appSync.resolver({
-		name: `${PROJECT}-resolver-product`, 
-		api:{
-			id: graphql.api.id,
-			roleArn: graphql.roleArn
-		}, 
-		type: 'Query', 
-		field: 'projects', 
-		mappingTemplate:{
-			payload: {
-				field: 'projects',
-				hello: 'world'
-			}
-		}, 
-		dataSource,
-		tags
-	})
-
-	return {
-		graphql,
-		dataSource,
-		resolvers: {
-			productResolver
-		}
-	}
+const tags = {
+	Project: PROJ,
+	Env: ENV
 }
 
-module.exports = main()
+const schema = `
+	type Product {
+		id: ID!
+		name: String
+	}
+	type User {
+		id: ID!
+	}
+	type Query {
+		products(id: Int, name: String): [Product]
+		users: [User]
+	}
+	schema {
+		query: Query
+	}`
+
+// Create the GraphQL API with its Schema.
+const graphql = new appSync.Api({
+	name: PROJECT, 
+	description: `Lineup ${ENV} GraphQL API`, 
+	schema, 
+	resolver: {
+		// Add all the lambda that are used as data source must be listed here
+		// in order to configure access from this GraphQL API.
+		lambdaArns:[productApi.lambda.arn] 
+	},
+	cloudwatch: true, 
+	tags
+})
+
+// Create a data source to retrieve and store data.
+const dataSource = new appSync.DataSource({ 
+	name: PROJECT, 
+	api: {
+		id: graphql.api.id,
+		roleArn: graphql.roleArn
+	}, 
+	functionArn: productApi.lambda.arn, 
+	tags 
+})
+
+// Create a VTL resolver that can bridge between a field and data source.
+const productResolver = new appSync.Resolver({
+	name: `${PROJECT}-resolver-product`, 
+	api:{
+		id: graphql.api.id,
+		roleArn: graphql.roleArn
+	}, 
+	type: 'Query', 
+	field: 'projects', 
+	mappingTemplate:{
+		payload: {
+			field: 'projects',
+			hello: 'world'
+		}
+	}, 
+	dataSource,
+	tags
+})
+
+module.exports = {
+	graphql,
+	dataSource,
+	resolvers: {
+		productResolver
+	}
+}
 ```
 
 > NOTE: The sample above is similar to:
@@ -212,7 +205,12 @@ const graphql = new appSync.Api({
 
 ### Lambda resolvers
 
-Because AppSync resolvers that use Lambda data source can be straightforward (most of the time, they're just a pass through to the lambda), we've created a `lambdaResolvers` helper method which created a single data source for that lambda and then uses GraphQL schema inspection to isolate the fields for which resolvers must be created to route HTTP requests to that Lambda data source.
+Because AppSync resolvers that use Lambda data source can be straightforward (most of the time, they're just a pass through to the lambda), we've created a `createDataSourceResolvers` helper method which created a single data source for that lambda and then uses GraphQL schema inspection to isolate the fields for which resolvers must be created to route HTTP requests to that Lambda data source.
+
+This API works as follow:
+ 1. Creates a new DataSource for the AppSync `api` object using the lambda's ARN `functionArn`.
+ 2. Extracts all the fields out of the GraphQL schema string `schema.value` for the GraphQL types defined in `schema.includes` (default: ['Query', 'Mutation', 'Subscription']).
+ 3. For each extracted field, create a new resolver which uses the data source created in step 1.
 
 ```js
 const pulumi = require('@pulumi/pulumi')
@@ -226,70 +224,64 @@ const PRODUCT_STACK = `your-product-stack/${ENV}`
 const productStack = new pulumi.StackReference(PRODUCT_STACK)
 const productApi = productStack.getOutput('lambda')
 
-const main = async () => {
-	const tags = {
-		Project: PROJ,
-		Env: ENV
-	}
-
-	const productLambda = await resolve(productApi.lambda)
-
-	const schema = `
-		type Product {
-			id: ID!
-			name: String
-		}
-		type User {
-			id: ID!
-		}
-		type Query {
-			products(id: Int, name: String): [Product]
-			users: [User]
-		}
-		schema {
-			query: Query
-		}`
-
-	// Create the GraphQL API with its Schema.
-	const graphql = new appSync.Api({
-		name: PROJECT, 
-		description: `Lineup ${ENV} GraphQL API`, 
-		schema, 
-		resolver: {
-			// Add all the lambda that are used as data source must be listed here
-			// in order to configure access from this GraphQL API.
-			lambdaArns:[productLambda.arn]
-		},
-		cloudwatch: true, 
-		tags
-	})
-
-	// Create a single data source using the 'functionArn' value and then create as many resolvers as 
-	// there are fields in the 'Query' type.
-	const { dataSource, resolvers } = await appSync.lambdaResolvers({
-		name: PROJECT, 
-		api: {
-			id: graphql.api.id,
-			roleArn: graphql.roleArn
-		}, 
-		schema: {
-			value: schema,
-			includes:['Query'] // This means resolvers for all the `Query` fields will be created. 
-		}, 
-		functionArn: productLambda.arn, 
-		tags
-	})
-
-	return {
-		graphql,
-		productAPI: {
-			dataSource,
-			resolvers
-		}
-	}
+const tags = {
+	Project: PROJ,
+	Env: ENV
 }
 
-module.exports = main()
+const schema = `
+	type Product {
+		id: ID!
+		name: String
+	}
+	type User {
+		id: ID!
+	}
+	type Query {
+		products(id: Int, name: String): [Product]
+		users: [User]
+	}
+	schema {
+		query: Query
+	}`
+
+// Create the GraphQL API with its Schema.
+const graphql = new appSync.Api({
+	name: PROJECT, 
+	description: `Lineup ${ENV} GraphQL API`, 
+	schema, 
+	resolver: {
+		// Add all the lambda that are used as data source must be listed here
+		// in order to configure access from this GraphQL API.
+		lambdaArns:[productApi.lambda.arn]
+	},
+	cloudwatch: true, 
+	tags
+})
+
+// Create a single data source using the 'functionArn' value and then create as many resolvers as 
+// there are fields in the 'Query' type.
+const { dataSource, resolvers } = appSync.createDataSourceResolvers({
+	name: PROJECT, 
+	api: {
+		id: graphql.api.id,
+		roleArn: graphql.roleArn
+	}, 
+	schema: {
+		value: schema,
+		includes:['Query'] // This means resolvers for all the `Query` fields will be created. 
+	}, 
+	functionArn: productApi.lambda.arn, 
+	tags
+})
+
+module.exports =  {
+	graphql,
+	productAPI: {
+		dataSource,
+		resolvers
+	}
+}
 ```
 
 ### Auth with Cognito, OIDC and IAM
@@ -316,7 +308,7 @@ const graphql = new appSync.Api({
 			users: [User]
 		}`, 
 	resolver: {
-		lambdaArns:[productLambda.arn]
+		lambdaArns:[productApi.lambda.arn]
 	},
 	authConfig: {
 		cognito: {
@@ -677,11 +669,11 @@ const db = mysql.createPool({
 ##### Configure a `rds-db:connect` action on the IAM role
 
 ```js
-const { aws:{ lambda, rds:{ policy: { createConnectPolicy } } } } = require('@cloudlessopenlabs/pulumix')
+const { aws:{ Lambda, rds:{ policy: { createConnectPolicy } } } } = require('@cloudlessopenlabs/pulumix')
 
 const rdsAccessPolicy = createConnectPolicy({ name:`my-project-access-rds`, rdsArn:proxy.arn })
 
-const lambdaOutput = new lambda.Lambda({
+const lambdaOutput = new Lambda({
 	//...
 	policies:[rdsAccessPolicy],
 	//...
@@ -866,7 +858,7 @@ const myImage = new ecr.Image({
 ### Mounting an EFS access point on a Lambda
 ```js
 const pulumi = require('@pulumi/pulumi')
-const { aws:{ securityGroup, vpc, lambda, efs } } = require('@cloudlessopenlabs/pulumix')
+const { aws:{ securityGroup, vpc, Lambda, efs } } = require('@cloudlessopenlabs/pulumix')
 const { resolve } = require('path')
 
 const ENV = pulumi.getStack()
@@ -921,7 +913,7 @@ const main = async () => {
 	})
 
 	// Lambda
-	const lambdaOutput = new lambda.Lambda({
+	const lambdaOutput = new Lambda({
 		name: PROJECT,
 		fn: {
 			runtime: 'nodejs12.x', 
@@ -973,9 +965,9 @@ This is why `@cloudlessopenlabs/pulumix` uses the `arm64` architecture as defaul
 
 ```js
 const { resolve } = require('path')
-const { aws:{ lambda } } = require('@cloudlessopenlabs/pulumix')
+const { aws:{ Lambda } } = require('@cloudlessopenlabs/pulumix')
 
-new lambda.Lambda({
+new Lambda({
 	name: 'my-lambda',
 	architecture: 'x86_64', // Default is 'arm64'
 	fn: {
@@ -991,9 +983,9 @@ __IMPORTANT__: When using Docker, please make sure that your image uses the same
 
 ```js
 const { resolve } = require('path')
-const { unwrap, aws:{ lambda } } = require('@cloudlessopenlabs/pulumix')
+const { unwrap, aws:{ Lambda } } = require('@cloudlessopenlabs/pulumix')
 
-const l = new lambda.Lambda({
+const l = new Lambda({
 	name: 'my-lambda',
 	fn: {
 		runtime: 'nodejs12.x', 	
@@ -1085,7 +1077,7 @@ exports.handler = async ev => {
 const pulumi = require('@pulumi/pulumi')
 const aws = require('@pulumi/aws')
 const { resolve } = require('path')
-const { aws:{ lambda } } = require('@cloudlessopenlabs/pulumix')
+const { aws:{ Lambda } } = require('@cloudlessopenlabs/pulumix')
 
 const ENV = pulumi.getStack()
 const PROJ = pulumi.getProject()
@@ -1098,7 +1090,7 @@ const tags = {
 	Region: REGION
 }
 
-const lambdaOutput = new lambda.Lambda({
+const lambdaOutput = new Lambda({
 	name: PROJECT,
 	fn: {
 		runtime: 'nodejs12.x', 	
@@ -1130,9 +1122,9 @@ module.exports = api
 Cloudwatch could be set up via policies as explained in the [next section](#configuring-iam-policies-to-enable-lambda-access-to-other-resources), but because this setup is common, we've added support for it via the Lambda API:
 
 ```js
-const { aws:{ lambda } } = require('@cloudlessopenlabs/pulumix')
+const { aws:{ Lambda } } = require('@cloudlessopenlabs/pulumix')
 
-const lambdaOutput = new lambda.Lambda({
+const lambdaOutput = new Lambda({
 	// ...
 	cloudwatch: true,
 	logsRetentionInDays: 7 // This is optional. The default is 0 (i.e., never expires). 
@@ -1168,7 +1160,7 @@ const cloudWatchPolicy = new aws.iam.Policy(PROJECT, {
 	})
 })
 
-const lambdaOutput = new lambda.Lambda({
+const lambdaOutput = new Lambda({
 	name: PROJECT,
 	fn: {
 		runtime: 'nodejs12.x', 
@@ -1183,7 +1175,7 @@ const lambdaOutput = new lambda.Lambda({
 
 > TIPS: Leverage existing AWS Managed policies instead of creating your own each time (use `npx get-policies` to find them). This example could be re-written as follow:
 > ```js
-> const lambdaOutput = new lambda.Lambda({
+> const lambdaOutput = new Lambda({
 > 	name: PROJECT,
 > 	fn: {
 >		runtime: 'nodejs12.x', 
@@ -1198,7 +1190,7 @@ const lambdaOutput = new lambda.Lambda({
 >
 > Because enabling CloudWatch on a Lambda is so common, this policy can be automatically toggled as follow:
 >```js
-> const lambdaOutput = new lambda.Lambda({
+> const lambdaOutput = new Lambda({
 > 	// ...
 > 	cloudwatch: true,
 > 	logsRetentionInDays: 7 // This is optional. The default is 0 (i.e., never expires). 
@@ -1223,10 +1215,10 @@ new aws.lambda.Permission(name, {
 ### Scheduling a lambda
 
 ```js
-const { aws:{ lambda } } = require('@cloudlessopenlabs/pulumix')
+const { aws:{ Lambda } } = require('@cloudlessopenlabs/pulumix')
 const { resolve } = require('path')
 
-const lambdaOutput = new lambda.Lambda({
+const lambdaOutput = new Lambda({
 	name: 'my-example',
 	fn: {
 		runtime: 'nodejs12.x', 
@@ -1261,7 +1253,7 @@ By default, the event object sent to the Lambda is similar to this:
 This object can be fully replaced with your own via the optional `schedule.payload` property:
 
 ```js
-const lambdaOutput = new lambda.Lambda({
+const lambdaOutput = new Lambda({
 	name: 'my-example',
 	fn: {
 		runtime: 'nodejs12.x', 
@@ -1328,13 +1320,13 @@ __WARNING__: You must make sure that the Docker image is compatible with the Lam
 ```js
 const pulumi = require('@pulumi/pulumi')
 const { resolve } = require('path')
-const { aws:{ lambda } } = require('@cloudlessopenlabs/pulumix')
+const { aws:{ Lambda } } = require('@cloudlessopenlabs/pulumix')
 
 const ENV = pulumi.getStack()
 const PROJ = pulumi.getProject()
 const PROJECT = `${PROJ}-${ENV}`
 
-const lambdaOutput = new lambda.Lambda({
+const lambdaOutput = new Lambda({
 	name: PROJECT,
 	fn: {
 		dir: resolve('./app'),
@@ -1428,7 +1420,7 @@ Pulumi file `index.js`:
 const pulumi = require('@pulumi/pulumi')
 const aws = require('@pulumi/aws')
 const { resolve } = require('path')
-const { aws:{ lambda } } = require('@cloudlessopenlabs/pulumix')
+const { aws:{ Lambda, LambdaLayer } } = require('@cloudlessopenlabs/pulumix')
 
 const ENV = pulumi.getStack()
 const PROJ = pulumi.getProject()
@@ -1442,14 +1434,14 @@ const tags = {
 	Region: REGION
 }
 
-const lambdaLayerOutput1 = new lambda.Layer({
+const lambdaLayerOutput1 = new LambdaLayer({
 	name: `${PROJECT}-layer-01`,
 	description: 'Includes puffy',
 	runtime: RUNTIME, 	
 	dir: resolve('./layers/layer01'),
 	tags
 })
-const lambdaLayerOutput2 = new lambda.Layer({
+const lambdaLayerOutput2 = new LambdaLayer({
 	name: `${PROJECT}-layer-02`,
 	description: 'Do something else',
 	runtime: RUNTIME, 	
@@ -1457,7 +1449,7 @@ const lambdaLayerOutput2 = new lambda.Layer({
 	tags
 })
 
-const lambdaOutput = new lambda.Lambda({
+const lambdaOutput = new Lambda({
 	name: PROJECT,
 	fn: {
 		runtime: RUNTIME, 	
@@ -1532,7 +1524,7 @@ module.exports = {
 To publish the latest deployment to a new version, use the `publish` property:
 
 ```js
-const lambdaOutput = new lambda.Lambda({
+const lambdaOutput = new Lambda({
 	name: PROJECT,
 	fn: {
 		runtime: RUNTIME, 	
@@ -1795,9 +1787,9 @@ const main = async () => {
 ### Getting stored secrets
 
 ```js
-const { aws:{ secret } } = require('@cloudlessopenlabs/pulumix')
+const { aws:{ Secret } } = require('@cloudlessopenlabs/pulumix')
 
-secret.get('my-secret-name').then(({ version, data }) => {
+Secret.get('my-secret-name').then(({ version, data }) => {
 	console.log(version)
 	console.log(data) // Actual secret object
 })
@@ -1844,7 +1836,7 @@ console.log(sg)
 const { aws: { ssm } } = require('@cloudlessopenlabs/pulumix')
 
 // Full parameters list at https://www.pulumi.com/registry/packages/aws/api-docs/ssm/parameter/
-const foo = new ssm.parameterStore.Parameter({
+const foo = new ssm.Parameter({
 	name: 'foo',
 	value: { hello:'world' }
 })
@@ -1858,7 +1850,7 @@ To retrieve a value from Parameter store:
 const { aws: { ssm } } = require('@cloudlessopenlabs/pulumix')
 
 const main = async () => {
-	const { version, value } = await ssm.parameterStore.get({ name:'foo', version:2, json:true })
+	const { version, value } = await ssm.Parameter.get({ name:'foo', version:2, json:true })
 	console.log({
 		version,
 		value
@@ -1875,7 +1867,7 @@ const { aws: { ssm } } = require('@cloudlessopenlabs/pulumix')
 
 const main = async () => {
 	// Full parameters list at https://www.pulumi.com/registry/packages/aws/api-docs/ssm/parameter/
-	const data = await parameterStore.create({ 
+	const data = await ssm.Parameter.createOrUpdate({ 
 		name: 'foo', 
 		value: {
 			hello: 'World'
