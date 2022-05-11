@@ -42,6 +42,7 @@
 >	- [Policy](#aws-policy)
 >	- [Role](#aws-role)
 >	- [S3](#s3)
+>		- [Creating a bucket](#creating-a-bucket)
 >		- [Creating a public bucket for hosting a static website](#creating-a-public-bucket-for-hosting-a-static-website)
 >		- [Synching local files with a bucket](#synching-local-files-with-a-bucket)
 >		- [Adding a cloudfront distribution and enabling automatic files invalidation when content changes](#adding-a-cloudfront-distribution-and-enabling-automatic-files-invalidation-when-content-changes)
@@ -1669,35 +1670,55 @@ const lambdaRolePolicyAttachment = new aws.iam.RolePolicyAttachment(`attached-po
 ```
 
 ## S3
+### Creating a bucket
+
+No need to use this library. It is quite straightforward to do it with the standard Pulumi package:
+
+```js
+const aws = require('@pulumi/aws')
+
+const name = 'my-universally-unique-name' // S3 Bucket name must be universally unique.
+
+// S3 bucket doc: https://www.pulumi.com/docs/reference/pkg/aws/s3/bucket/
+const bucket = new aws.s3.Bucket(name, {
+	bucket: name,
+	acl: 'private', // Valid values: 'private' (default), 'public-read', 'public-read-write', 'aws-exec-read', 'authenticated-read', and 'log-delivery-write'.
+	versioning: { 
+		enabled:true 
+	},
+	tags: {
+		Name: name
+	}
+})
+```
+
 ### Creating a public bucket for hosting a static website
 
 ```js
-const { aws:{ s3 }, resolve } = require('@cloudlessopenlabs/pulumix')
+const pulumi = require('@pulumi/pulumi')
+const { aws:{ s3: { Website } } } = require('@cloudlessopenlabs/pulumix')
 
-const createBucket = async name => {
-	const { bucket } = await s3.bucket({
-		name,
-		website: { // When this property is set, the bucket is public. Otherwise, the bucket is private.
-			indexDocument: 'index.html'
-		}
-	})
+const website = new Website({
+	name: 'my-unique-bucket-name',
+	website: { // When this property is set, the bucket is public. Otherwise, the bucket is private.
+		indexDocument: 'index.html'
+	}
+})
 
-	const [websiteEndpoint, bucketDomainName, bucketRegionalDomainName] = await resolve([
-		bucket.websiteEndpoint, 
-		bucket.bucketDomainName,
-		bucket.bucketRegionalDomainName])
-
+pulumi.all([
+	website.bucket.websiteEndpoint,
+	website.bucket.bucketDomainName,
+	website.bucket.bucketRegionalDomainName
+]).apply(([websiteEndpoint, bucketDomainName, bucketRegionalDomainName]) => {
 	console.log(`Website URL: ${websiteEndpoint}`)
 	console.log(`Bucket domain name: ${bucketDomainName}`) // e.g., 'bucketname.s3.amazonaws.com'
 	console.log(`Bucket regional domain name: ${bucketRegionalDomainName}`) // e.g., 'https://bucketname.s3.ap-southeast-2.amazonaws.com'
-}
-
-createBucket('my-unique-name')
+})
 ```
 
 ### Synching local files with a bucket
 
-This feature is not using native Pulumi APIs. Instead, it uses the AWS SDK to sync files via the S3 API after the bucket has been created. When the `content` property of the `s3.bucket` input is set, a new `files` property is added to the output. The new `files` property is an array containing object similar to this:
+This feature is not using native Pulumi APIs. Instead, it uses the AWS SDK to sync files via the S3 API after the bucket has been created. When the `content` property of the `s3.Website` constructor is set, a new `files` property is added to the output. The new `files` property is an array containing object similar to this:
 
 ```js
 [{
@@ -1709,44 +1730,37 @@ This feature is not using native Pulumi APIs. Instead, it uses the AWS SDK to sy
 }]
 ```
 
-Because this array is stored in Pulumi, we can use this reference object to determine which file must be updated (based on its hash), which file must be added (based its key) and which file must be deleted (based on its key). This is demoed in the sample below where you can see that the `existingContent` is passed from the stack to the `s3.bucket` API.
+Because this array is stored in Pulumi, we can use this reference object to determine which file must be updated (based on its hash), which file must be added (based its key) and which file must be deleted (based on its key). This is demoed in the sample below where you can see that the `existingContent` is passed from the stack to the `s3.Website` API.
 
 The following example syncs the files stored under the `./app/public` folder and excludes all files under the `node_modules` folder.
 
 ```js
 const pulumi = require('@pulumi/pulumi')
-const { resolve, aws: { s3 } } = require('@cloudlessopenlabs/pulumix')
+const { resolve, aws: { s3: { Website } } } = require('@cloudlessopenlabs/pulumix')
 const { join } = require('path')
 
 const ENV = pulumi.getStack()
 const PROJ = pulumi.getProject()
 const PROJECT = `${PROJ}-${ENV}`
 const thisStack = new pulumi.StackReference(`${PROJ}/${ENV}`)
-const oldFiles = thisStack.getOutput('files')
-
-const main = async () => {
-	const existingContent = (await resolve(oldFiles)) || []
 	
-	const { bucket, files } = await s3.bucket({
-		name: PROJECT,
-		website: { // When this property is set, the bucket is public. Otherwise, the bucket is private.
-			indexDocument: 'index.html',
-			content: {
-				dir:join(__dirname, './app/public'),
-				ignore: '**/node_modules/**',
-				existingContent, // e.g., [{key: "favicon.png",hash: "5efd4dc4c28ef3548aec63ae88865ff9" },{ key: "global.css",hash: "8ff861b6a5b09e7d5fa681d8dd31262a" }]
-				// remove:true
-			}
+const website = new Website({
+	name: PROJECT,
+	website: { // When this property is set, the bucket is public. Otherwise, the bucket is private.
+		indexDocument: 'index.html',
+		content: {
+			dir:join(__dirname, './app/public'),
+			ignore: '**/node_modules/**',
+			existingContent: thisStack.getOutput('files'), // e.g., [{key: "favicon.png",hash: "5efd4dc4c28ef3548aec63ae88865ff9" },{ key: "global.css",hash: "8ff861b6a5b09e7d5fa681d8dd31262a" }]
+			// remove:true
 		}
-	})
-
-	return {
-		bucket,
-		files
 	}
-}
+})
 
-module.exports = main()
+module.exports = {
+	bucket: website.bucket,
+	files: website.files
+}
 ```
 
 > IMPORTANT: To delete a bucket, its content must be removed first. Re-deploy the stack by uncommenting the `// remove:true` line. This will remove all the content. 
@@ -1756,30 +1770,26 @@ module.exports = main()
 Using the exact same sample from above:
 
 ```js
-const main = async () => {
-	const existingContent = (await resolve(oldFiles)) || []
-	
-	const { bucket, files, cloudfront } = await s3.bucket({
-		name: PROJECT,
-		website: { // When this property is set, the bucket is public. Otherwise, the bucket is private.
-			indexDocument: 'index.html',
-			content: {
-				dir:join(__dirname, './app/public'),
-				ignore: '**/node_modules/**',
-				existingContent, // e.g., [{key: "favicon.png",hash: "5efd4dc4c28ef3548aec63ae88865ff9" },{ key: "global.css",hash: "8ff861b6a5b09e7d5fa681d8dd31262a" }]
-				// remove:true
-			},
-			cloudfront: {
-				invalidateOnUpdate: true
-			}
+const website = new Website({
+	name: PROJECT,
+	website: { // When this property is set, the bucket is public. Otherwise, the bucket is private.
+		indexDocument: 'index.html',
+		content: {
+			dir:join(__dirname, './app/public'),
+			ignore: '**/node_modules/**',
+			existingContent: thisStack.getOutput('files'), // e.g., [{key: "favicon.png",hash: "5efd4dc4c28ef3548aec63ae88865ff9" },{ key: "global.css",hash: "8ff861b6a5b09e7d5fa681d8dd31262a" }]
+			// remove:true
+		},
+		cloudfront: {
+			invalidateOnUpdate: true
 		}
-	})
-
-	return {
-		bucket,
-		files,
-		cloudfront
 	}
+})
+
+module.exports = {
+	bucket: website.bucket,
+	files: website.files,
+	cloudfront: website.cloudfront
 }
 ```
 
