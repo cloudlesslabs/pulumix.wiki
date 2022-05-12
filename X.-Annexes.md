@@ -115,6 +115,8 @@ This sections describe 2 categories of NPM scripts:
 		"clean": "func() { cp Pulumi.$1.yaml Pulumi.$1.backup.yaml; pulumi stack rm YOUR_ORG/$1; cp Pulumi.$1.backup.yaml Pulumi.$1.yaml; rm -rf Pulumi.$1.backup.yaml; }; func",
 		"import": "func() { pulumi stack export -s YOUR_ORG/$1 > stack.json; }; func",
 		"export": "func() { pulumi stack import -s YOUR_ORG/$1 --file stack.json; }; func",
+		"rm_pending_ops": "func() { node -e \"require('fs').writeFileSync('./stack.json',JSON.stringify((()=>{const s=require('./stack.json');delete(s.deployment.pending_operations);return s;})(), null, '  '));\"; }; func",
+		"unlock": "func() { npm run import $1;npm run rm_pending_ops;npm run export $1;rm -rf ./stack.json; }; func",
 		...
 	}
 }
@@ -130,6 +132,12 @@ This sections describe 2 categories of NPM scripts:
 - `npm run remove dev`: Removes the dev stack.
 - `npm run import dev`: Imports the Pulumi dev state into a local `./stack.json` file. Use this to inspect all resources or to fix a `pending_operations` issues.
 - `npm run export dev`: Exports the local `./stack.json` file to the Pulumi dev state.
+- `npm run rm_pending_ops`: Removes the `deployment.pending_operations` property from the `./stack.json` file. This is usefull when we're trying to unlock a Pulumi deployment.
+- `npm run unlock dev`: Runs the following operations in sequence:
+	- `npm run import dev`: Pulls the `./stack.json`.
+	- `npm run rm_pending_ops`: Updates the `./stack.json` by removing its `deployment.pending_operations` property.
+	- `npm run export dev`: Uploads the `./stack.json` back to the Pulumi project to fix the `pending_operations` issue.
+	- `rm -rf ./stack.json`: Deletes the `./stack.json` file.
 
 ## AWS scripts
 
