@@ -55,6 +55,8 @@
 >			- [Using versions with Parameter Store](#using-versions-with-parameter-store)
 >	- [Step-function](#step-function)
 >	- [VPC](#vpc)
+> * [FAQ](#faq)
+>	- [How to create DB credentials in AWS Secret Manager?](#how-to-create-db-credentials-in-aws-secret-manager)
 > * [Annexes](#annexes)
 >	- [AWS recap](#aws-recap)
 >		- [IAM, Policies and co](#iam-policies-and-co)
@@ -422,6 +424,7 @@ const aurora = new Aurora({
 	availabilityZones: ['ap-southeast-2a', 'ap-southeast-2b', 'ap-southeast-2c'], 
 	backupRetentionPeriod: 30, // 30 days
 	auth: {
+		// secretId: process.env.DB_SECRET_ID, // AWS Secret Manager variable name that stores the DB creds. To learn more about this, please refer to the "How to create DB credentials in AWS Secret Manager?" section.
 		masterUsername: process.env.DB_USERNAME, 
 		masterPassword: process.env.DB_PASSWORD, 
 	}, 
@@ -444,8 +447,9 @@ const aurora = new Aurora({
 ```
 
 > _NOTES_: 
->	- This example uses an `ingress` rule that gives access to an EC2 instance. In practice, create a dedicated security group to access the RDS cluster, then add this SG to any system that needs access. 
->	- Not all `instanceSize` support the `engineVersion`. Please refer to this documentation to check which instance size supports which engine version: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Concepts.DBInstanceClass.html#Concepts.DBInstanceClass.Support
+> - The `auth` config can use inline credentials or credentials stored in AWS Secret Manager. To learn more about this, please refer to the [How to create DB credentials in AWS Secret Manager?](#how-to-create-db-credentials-in-aws-secret-manager) section.
+> - This example uses an `ingress` rule that gives access to an EC2 instance. In practice, create a dedicated security group to access the RDS cluster, then add this SG to any system that needs access. 
+> - Not all `instanceSize` support the `engineVersion`. Please refer to this documentation to check which instance size supports which engine version: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Concepts.DBInstanceClass.html#Concepts.DBInstanceClass.Support
 
 ##### `engineVersion`
 
@@ -519,6 +523,7 @@ const aurora = new Aurora({
 	availabilityZones: vpc.availabilityZones, 
 	backupRetentionPeriod,
 	auth: {
+		// secretId: process.env.DB_SECRET_ID, // AWS Secret Manager variable name that stores the DB creds. To learn more about this, please refer to the "How to create DB credentials in AWS Secret Manager?" section.
 		masterUsername: process.env.DB_USERNAME, 
 		masterPassword: process.env.DB_PASSWORD, 
 	}, 
@@ -568,6 +573,7 @@ const auroraOutput = new Aurora({
 	availabilityZones: ['ap-southeast-2a', 'ap-southeast-2b', 'ap-southeast-2c'], 
 	backupRetentionPeriod: 30, // 30 days
 	auth: {
+		// secretId: process.env.DB_SECRET_ID, // AWS Secret Manager variable name that stores the DB creds. To learn more about this, please refer to the "How to create DB credentials in AWS Secret Manager?" section.
 		masterUsername: process.env.DB_USERNAME, 
 		masterPassword: process.env.DB_PASSWORD, 
 	}, 
@@ -1995,6 +2001,17 @@ console.log(vpc)
 This setup will divide the VPC's CIDR block in equal portions based on the total number of subnets created. The above example shows 6 subnets (3 public and 3 private). Because the example above did not specify any CIDR block for the VPC, it is set to `10.0.0.0/16` which represents 65,536 IP addresses. This means each subnet can use up to \~`10922` IP addresses. 
 
 The last thing to be aware of is that the private subnets will also provision 3 NATs in the public subnets. The temptation would be to use `isolated` subnets instead of private ones to save on money, but from my experience, this is pointless. You'll always end up internet access from your isolated subnets, so don't bother and setup private subnets from the beginning.
+
+# FAQ
+## How to create DB credentials in AWS Secret Manager?
+
+- Login to the `AWS Console` and select the `AWS Secret Manager` service.
+- Click on the `Store a new secret` button.
+- There you have 2 options:
+	- If the RDS database already exists, select the `Credentials for Amazon RDS database` type.
+	- If the RDS database does not exist yet, select the `Other type of secret` type, and then add the following 2 key value pairs:
+		- `username`: *******
+		- `password`: *******
 
 # Annexes
 ## AWS recap
