@@ -1,6 +1,6 @@
 # Welcome to the pulumix wiki! 
 
-This wiki is divided into the following sections:
+This wiki contains the following sections:
 
 - [0. CORE APIs](https://github.com/cloudlesslabs/pulumix/wiki/0.-CORE-APIs): Core APIs applicable to any Cloud provider.
 - [A. AWS](https://github.com/cloudlesslabs/pulumix/wiki/A.-AWS): AWS modules
