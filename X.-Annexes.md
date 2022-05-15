@@ -6,6 +6,7 @@
 >	- [Project config](#project-config)
 > * [Helper methods](#helper-methods)
 >	- [Unwrapping `Output<T>`](#unwrapping-outputt)
+>	- [Getting consistent names and stack references regardless of the backend type](#getting-consistent-names-and-stack-references-regardless-of-the-backend-type)
 > * [NPM `package.json` scripts](#npm-packagejson-scripts)
 >	- [Core scripts](#core-scripts)
 >	- [AWS scripts](#aws-scripts)
@@ -95,6 +96,28 @@ unwrap(resource01, ['id']).apply(console.log) // -> { id:1 }
 unwrap(resource02, x => ({ id:x.id })).apply(console.log) // -> [{ id:1 }, { id:2 }]
 unwrap(resource02, ['id']).apply(console.log) // -> [{ id:1 }, { id:2 }]
 ```
+
+## Getting consistent names and stack references regardless of the backend type
+
+Something that is really poorly engineered in Pulumi is the cross-stack referencing. By default, the Pulumi backend is managed by Pulumi itself at https://app.pulumi.com/. You must first create an account there (and possibly an organization). Moving from there, when you which to reference a project's stack into another, you use the following API:
+
+```js
+const myOtherProdStack = new pulumi.StackReference('my-org/my-project/prod')
+```
+
+This convention creates the illusion that this stack is located under a file structure, but this is misleading. In reality, this stack's state (refered as the _checkpoint_ file) only contains the stack (`prod` in our case). This file is stored under the propritary Pulumi backend which looks like a filesystem.
+
+However, Pulumi is configured to use a different backend, this filesystem feature is lost. A custom backend is just a plain storage. It can only store checkpoint files, which are flat, which means that the input of the `StackReference` API can only be a stack rather than the combination of an organization, project and stack (NOTE: organizations are not supported with custom backends). 
+
+To overcome, this issue, the hack consists in including the project name in the stack name. Instead of using a stack named `prod`, use a stack named `my-project.prod`.
+
+Referencing this stack becomes:
+
+```js
+const myOtherProdStack = new pulumi.StackReference('my-project.prod')
+```
+
+Because this is inconsistent, we created a 
 
 # NPM `package.json` scripts
 
