@@ -4,9 +4,6 @@
 > * [Common Pulumi code snippets](#common-pulumi-code-snippets)
 >	- [Cross referencing stacks](#cross-referencing-stacks)
 >	- [Project config](#project-config)
-> * [Helper methods](#helper-methods)
->	- [Unwrapping `Output<T>`](#unwrapping-outputt)
->	- [Getting consistent names and stack references regardless of the backend type](#getting-consistent-names-and-stack-references-regardless-of-the-backend-type)
 > * [NPM `package.json` scripts](#npm-packagejson-scripts)
 >	- [Core scripts](#core-scripts)
 >	- [AWS scripts](#aws-scripts)
@@ -66,58 +63,6 @@ const PROJECT = `${PROJ}-${ENV}`
 const REGION = aws.config.region
 const ACCOUNT_ID = aws.config.allowedAccountIds[0]
 ```
-
-# Helper methods
-## Unwrapping `Output<T>`
-
-The `unwrap` is similar to `pulumi.ouput` and `pulumi.all`, but goes the extra mile by also unwrapping the object's properties (if they were also outputs). This is especially usefull when dealing with Output of arrays. `unwrap` signature:
-
-```js
-unwrap(o:Object[, fn:Function|props:[String]]): Output
-```
-
-Where:
-- `o` is expected to be a Pulumi Output, but it could also be any object or promise.
-- `fn` is a mapping function that maps `o` to another object (no primitive types allowed). If the underlying type of `o` is an array, this mapping function is applied to each array item.
-- `props`: Filtered list of mapping properties. For example, `unwrap(o, x => ({ id:x.id, name:x.name }))` is similar to `unwrap(o, ['id', 'name'])`
-
-Examples:
-
-```js
-const { unwrap } = require('@cloudlessopenlabs/pulumix')
-
-const resource01 = ... // Output of type { id: Output<Number>, name:Output<String>, ...  }
-const resource02 = ... // Output of arrays of items of type { id: Output<Number>, name:Output<String>, ... }
-
-unwrap(resource01).apply(console.log) // -> { id:1, name:'hello', age:40 }
-unwrap(resource02).apply(console.log) // -> [{ id:1, name:'hello', age:40 }, { id:2, name:'world', age:50 }]
-unwrap(resource01, x => ({ id:x.id })).apply(console.log) // -> { id:1 }
-unwrap(resource01, ['id']).apply(console.log) // -> { id:1 }
-unwrap(resource02, x => ({ id:x.id })).apply(console.log) // -> [{ id:1 }, { id:2 }]
-unwrap(resource02, ['id']).apply(console.log) // -> [{ id:1 }, { id:2 }]
-```
-
-## Getting consistent names and stack references regardless of the backend type
-
-Something that is really poorly engineered in Pulumi is the cross-stack referencing. By default, the Pulumi backend is managed by Pulumi itself at https://app.pulumi.com/. You must first create an account there (and possibly an organization). Moving from there, when you which to reference a project's stack into another, you use the following API:
-
-```js
-const myOtherProdStack = new pulumi.StackReference('my-org/my-project/prod')
-```
-
-This convention creates the illusion that this stack is located under a file structure, but this is misleading. In reality, this stack's state (refered as the _checkpoint_ file) only contains the stack (`prod` in our case). This file is stored under the propritary Pulumi backend which looks like a filesystem.
-
-However, Pulumi is configured to use a different backend, this filesystem feature is lost. A custom backend is just a plain storage. It can only store checkpoint files, which are flat, which means that the input of the `StackReference` API can only be a stack rather than the combination of an organization, project and stack (NOTE: organizations are not supported with custom backends). 
-
-To overcome, this issue, the hack consists in including the project name in the stack name. Instead of using a stack named `prod`, use a stack named `my-project.prod`.
-
-Referencing this stack becomes:
-
-```js
-const myOtherProdStack = new pulumi.StackReference('my-project.prod')
-```
-
-Because this is inconsistent, we created a 
 
 # NPM `package.json` scripts
 
