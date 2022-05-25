@@ -1,5 +1,7 @@
 # Table of contents
 
+> * [General remarks](#general-remarks)
+>	- [Use `dependsOn` as much as possible](#use-dependson-as-much-as-possible)
 > * [Modules](#modules)
 >	- [AppSync](#appsync)
 >		- [Default AppSync settings](#default-appsync-settings)
@@ -19,6 +21,14 @@
 >				- [Using AWS Signer to create a DB password](#using-aws-signer-to-create-a-db-password)
 >				- [Configure a `rds-db:connect` action on the IAM role](#configure-a-rds-dbconnect-action-on-the-iam-role)
 >		- [Using AWS Secrets Manager to manage Aurora's credentials](#using-aws-secrets-manager-to-manage-auroras-credentials)
+>	- [Cognito](#cognito)
+>		- [User Pool with a domain](#user-pool-with-a-domain)
+>			- [Triggers](#triggers)
+>				- [Pre-signup Lambda](#pre-signup-lambda)
+>				- [Post confirmation Lambda](#post-confirmation-lambda)
+>		- [App client](#app-client)
+>		- [Identity pool](#identity-pool)
+>		- [Resource server](#resource-server)
 >	- [ECR](#ecr)
 >	- [EC2](#ec2)
 >	- [EFS](#efs)
@@ -27,10 +37,13 @@
 >		- [A few words about AWS Lambda](#a-few-words-about-aws-lambda)
 >			- [AWS Lambda key design principles](#aws-lambda-key-design-principles)
 >			- [ARM architecture recommended](#arm-architecture-recommended)
+>			- [Use Security Group resources rather than IDs when configuring Lambda in a VPC](#use-security-group-resources-rather-than-ids-when-configuring-lambda-in-a-vpc)
 >		- [API Gateway with explicit Lambda handlers](#api-gateway-with-explicit-lambda-handlers)
 >		- [Basic Lambda with an API Gateway](#basic-lambda-with-an-api-gateway)
 >		- [Configuring Cloudwatch](#configuring-cloudwatch)
 >		- [Configuring IAM policies to enable Lambda access to other resources](#configuring-iam-policies-to-enable-lambda-access-to-other-resources)
+>			- [Pre-lambda policy creation](#pre-lambda-policy-creation)
+>			- [Post-lambda policy creation](#post-lambda-policy-creation)
 >		- [Letting other AWS services to access a lambda](#letting-other-aws-services-to-access-a-lambda)
 >		- [Scheduling a lambda](#scheduling-a-lambda)
 >		- [Lambda with container](#lambda-with-container)
@@ -39,6 +52,7 @@
 >		- [Lambda with EFS](#lambda-with-efs)
 >		- [Lambda with Layers](#lambda-with-layers)
 >		- [Lambda versions and aliases](#lambda-versions-and-aliases)
+>		- [Lambda in private subnets](#lambda-in-private-subnets)
 >	- [Policy](#aws-policy)
 >	- [Role](#aws-role)
 >	- [S3](#s3)
@@ -70,6 +84,28 @@
 >	- [NodeJS snippet to get SSH public key](#nodejs-snippet-to-get-ssh-public-key)
 >	- [Setting up SSM in the AWS Console](#setting-up-ssm-in-the-aws-console)
 > * [References](#references)
+
+# General remarks
+## Use `dependsOn` as much as possible
+
+Every resource in this package define an optional `dependsOn` property which accepts an array of `pulumi.Resource` or `pulumi.CustomResource` objects. Pulumi advertises its ability to automatically detect dependencies, but in practice, it falls short of its claims. Incorrect dependencies lead to failed deployments as a resource might need another one before being created or failed destructions as a resource might not be destroyed before another one is.
+
+Example:
+
+```js
+const defaultSg = new SecurityGroup({
+	name: `my-sg`, 
+	// ... other settings
+})
+
+const lambda = new Lambda({
+	// ... other settings
+	dependsOn: [defaultSg]
+})
+```
+
+Related topic:
+- [Use Security Group resources rather than IDs when configuring Lambda in a VPC](#use-security-group-resources-rather-than-ids-when-configuring-lambda-in-a-vpc)
 
 # Modules
 ## AppSync
@@ -151,7 +187,7 @@ const graphql = new appSync.Api({
 	resolver: {
 		// Add all the lambda that are used as data source must be listed here
 		// in order to configure access from this GraphQL API.
-		lambdaArns:[productApi.lambda.arn] 
+		lambdaArns:[productApi.arn] 
 	},
 	cloudwatch: true, 
 	tags
@@ -164,7 +200,7 @@ const dataSource = new appSync.DataSource({
 		id: graphql.api.id,
 		roleArn: graphql.roleArn
 	}, 
-	functionArn: productApi.lambda.arn, 
+	functionArn: productApi.arn, 
 	tags 
 })
 
@@ -256,7 +292,7 @@ const graphql = new appSync.Api({
 	resolver: {
 		// Add all the lambda that are used as data source must be listed here
 		// in order to configure access from this GraphQL API.
-		lambdaArns:[productApi.lambda.arn]
+		lambdaArns:[productApi.arn]
 	},
 	cloudwatch: true, 
 	tags
@@ -274,7 +310,7 @@ const { dataSource, resolvers } = appSync.createDataSourceResolvers({
 		value: schema,
 		includes:['Query'] // This means resolvers for all the `Query` fields will be created. 
 	}, 
-	functionArn: productApi.lambda.arn, 
+	functionArn: productApi.arn, 
 	tags
 })
 
@@ -311,7 +347,7 @@ const graphql = new appSync.Api({
 			users: [User]
 		}`, 
 	resolver: {
-		lambdaArns:[productApi.lambda.arn]
+		lambdaArns:[productApi.arn]
 	},
 	authConfig: {
 		cognito: {
@@ -398,7 +434,7 @@ This object is the one that is both accessible in the VTL mapping template and p
 
 ## Aurora
 
-> __WARNING__: If both an Aurora cluster and an RDS proxy are provisioned at the same time, the initial `pulumi up` will probably fail with any of the following errors: 
+> __WARNING__: If both an Aurora cluster and an RDS proxy are provisioned at the same time, the initial `pulumi up` may fail with any of the following errors: 
 > ```
 > Error creating DB Proxy: InvalidParameterValue: RDS is not authorized to assume service-linked role... Check your RDS service-linked role and try again
 > ```	
@@ -407,7 +443,7 @@ This object is the one that is both accessible in the VTL mapping template and p
 > error registering RDS DB Proxy (xxxxxx/default) Target: InvalidDBInstanceState: DB Instance xxxxxxxxxx is in an unsupported state - CONFIGURING_LOG_EXPORTS, needs to be in [AVAILABLE, MODIFYING, BACKING_UP]
 > ```
 >
-> This is because the RDS target can only be created with DB instances that are running. Because the initial setup takes time, the DB instance won't be running by the time the RDS target creation process starts. There is no other option to wait and run `pulumi up` again later.
+> This is because the RDS target can only be created with running DB instances. Because the initial setup takes time, the DB instance may not be running by the time the RDS target creation process starts. There is no other option to wait and run `pulumi up` again later. This issue seems to have been resolved when all those resources started to use the `dependsOn` option.
 
 ### Aurora - Basic usage
 
@@ -551,7 +587,7 @@ The basic setup consists of:
 
 #### Enabling RDS proxy
 
-> __WARNING__: If both an Aurora cluster and an RDS proxy are provisioned at the same time, the initial `pulumi up` will probably fail with any of the following errors: 
+> __WARNING__: If both an Aurora cluster and an RDS proxy are provisioned at the same time, the initial `pulumi up` may fail with any of the following errors: 
 > ```
 > Error creating DB Proxy: InvalidParameterValue: RDS is not authorized to assume service-linked role... Check your RDS service-linked role and try again
 > ```	
@@ -560,7 +596,7 @@ The basic setup consists of:
 > error registering RDS DB Proxy (xxxxxx/default) Target: InvalidDBInstanceState: DB Instance xxxxxxxxxx is in an unsupported state - CONFIGURING_LOG_EXPORTS, needs to be in [AVAILABLE, MODIFYING, BACKING_UP]
 > ```
 >
-> This is because the RDS target can only be created with DB instances that are running. Because the initial setup takes time, the DB instance won't be running by the time the RDS target creation process starts. There is no other option to wait and run `pulumi up` again later.
+> This is because the RDS target can only be created with running DB instances. Because the initial setup takes time, the DB instance may not be running by the time the RDS target creation process starts. There is no other option to wait and run `pulumi up` again later. This issue seems to have been resolved when all those resources started to use the `dependsOn` option.
 
 Use the `proxy` property. When this feature is enabled, an additional security group is created for RDS proxy.
 
@@ -680,7 +716,7 @@ const { aws:{ Lambda, rds:{ policy: { createConnectPolicy } } } } = require('@cl
 
 const rdsAccessPolicy = createConnectPolicy({ name:`my-project-access-rds`, rdsArn:proxy.arn })
 
-const lambdaOutput = new Lambda({
+const lambda = new Lambda({
 	//...
 	policies:[rdsAccessPolicy],
 	//...
@@ -717,6 +753,428 @@ const auroraOutput = aurora({
 ```
 
 > (1) For example `my-db-creds-<STACKNAME>` (e.g., `my-db-creds-dev`).
+
+## Cognito
+
+AWS Cognito is a fully-managed AWS Auth Server as a Service. It requires to create:
+- A [user pool](#user-pool-with-a-domain) to store users.
+- A [domain](#user-pool-with-a-domain) to enable the auth server feature. This is required to support both OAuth2 flows as well as the login/signup hosted UI.
+- One or many [app clients](#app-client) to access the user pool unauthenticated APIs (i.e., sign-in, signup, reset password).
+- An optional [identity pool](#identity-pool) if the authenticated user must access AWS resources (e.g., S3).
+- An optional [resource server](#resource-server) if you must define custom scopes.
+
+### User Pool with a domain
+
+The user pool is the container that stores users. To allow user to signin/signup, you must also add:
+- A domain, i.e., a URL that will host a _hosted UI_. You can let AWS provisions a default domain or provide your own (e.g., `mydomain.com`).
+- At least one [App client](#app-client).
+
+Don't worry if you feel this model is confusing... It freaking is 🤯!!! Remember that for a single user pool:
+- only one domain is allowed;
+- more than one app client is allowed, but least one is required if you need to support signin/signup (which you most likely need).
+
+If no domain is provisioned, the OAuth2 Auth Server feature is not toggled, which means that none of the OAuth2 Web APIs described at https://docs.aws.amazon.com/cognito/latest/developerguide/authorization-endpoint.html work. If the domain is provisioned, the base URL for those Web APIs is described in the `userPool.domain.endpoint` in the example below.
+
+The following example demonstrates how the `UserPool` class provides the optional ability to also provision a domain and a default App. 
+
+```js
+const { aws: { cognito }, getProject, unwrap } = require('@cloudlessopenlabs/pulumix')
+
+const BACKEND = {} // { backend:'s3' }
+const { project:PROJ, stack:ENV } = getProject(BACKEND)
+const PROJECT = `${PROJ}-${ENV}`
+
+const preSignup = createSomePreSignUpLamda()
+const postConfirm = createSomePostConfirmLamda()
+
+const userPool = new cognito.UserPool({
+	name: PROJECT, 
+	domain: {
+		name: PROJECT,
+		// certArn: 'example.com' // AWS Certificate Manager ARN for 'example.com'
+	},
+	username: {
+		use:['email'],
+		// aliases: ['email', 'phone'], // Allowed: 'email', 'phone', 'preferred_username'. When set, those mutable values can be used as username on top of the unique immutable username.
+		// caseSensitive: true // Default true
+	},
+	// attributes: {
+	// 	hello_world: {
+	// 		type: 'number', // Allowed values: 'string', 'number', 'boolean', 'date'
+	// 		required: true, // Default false.
+	// 		mutable: true,  // Default true.
+	// 		range: [0,100]  // Default null. Min, max constraints on string or number.
+	// 	}
+	// },
+	// autoVerifiedAttributes: ['email', 'phone'], // Default null. Supported values: 'email', 'phone'
+	// recoveryMechanisms: ['email', 'phone'], // Default null. Supported values: 'email', 'phone'
+	// email: {
+	// 	ses: {
+	// 		from: 'info@example.com',
+	// 		replyTo: 'no-reply@example.com',
+	// 		configurationSet: 'ddd',
+	// 		arn: 'arn:of:the:ses:service'
+	// 	},
+	// 	verification: {
+	// 		subject: 'Welcome',
+	// 		subjectByLink: 'Welcome',
+	// 		message: 'Welcome and thanks for joining',
+	// 		messageByLink: 'Welcome',
+	// 		confirmType: 'link' // Valid values: 'code', 'link' (default)
+	// 	}
+	// },
+	// sms: {
+	// 	verification: {
+	// 		message: 'Please use this code'
+	// 	},
+	// 	mfa: {
+	// 		message: 'Please use this code'	
+	// 	}
+	// },
+	// mfa : {
+	// 	methods: ['sms', 'totp'], // Valid values: 'email', 'sms', 'totp'
+	// 	optional: false // Default false. True means only for individual users who have MFA enabled.
+	// },
+	hooks: {
+		preSignUp: { 
+			name: preSignup.name,
+			arn: preSignup.arn
+		},
+		postConfirmation: { 
+			name: postConfirm.name,
+			arn: postConfirm.arn
+		}
+	},
+	passwordPolicy: {
+		minimumLength: 6,
+		requireLowercase: true,
+		requireNumbers: true,
+		requireSymbols: true,
+		requireUppercase: true
+	}, 
+	groups: ['tester'],
+	defaultApp: {
+		// name: 'my-app', // Default `default-app-${name}` where 'name' is the user pool's name.
+		oauth: {
+			// disable: false, // Default false
+			grantTypes:['code', 'password', 'refresh_token'],
+			passwordModes:['srp', 'admin', 'standard'],
+			scopes: ['phone', 'email', 'openid', 'profile'],
+			// secret: false // Default false. When set to true, a secret is generated. Use this when for server-side authentication. WARNING: True forces the secret to be passed during the authorizaton_code flow, which is not suitable for a SPA or PWA.
+		},
+		// tokenDuration: {
+		// 	idToken: {
+		// 		value: 1, // Default 1.
+		// 		unit: 'hours' // Default 'hours'. Allowed values: 'seconds', 'minutes', 'hours' (default), 'days'
+		// 	},
+		// 	accessToken: {
+		// 		value: 1, // Default 1.
+		// 		unit: 'hours' // Default 'hours'. Allowed values: 'seconds', 'minutes', 'hours' (default), 'days'
+		// 	},
+		// 	refreshToken: {
+		// 		value: 30, // Default 30.
+		// 		unit: 'hours' // Default 'days'. Allowed values: 'seconds', 'minutes', 'hours', 'days' (default)
+		// 	}
+		// },
+		allowedUrls:{
+			callbacks:['https://fdewcds3423.cloudfront.net'],
+			// logouts: ['https://fdewcds3423.cloudfront.net/logout']
+		},
+		// idps:['facebook', 'google'], // Allowed values: 'facebook', 'google', 'amazon', 'apple', 'oidc', 'saml'
+	},
+	protect: false,
+	tags: {
+		Project: PROJ,
+		Env: ENV
+	}
+})
+
+unwrap(userPool).apply(v => console.log(v))
+
+// This prints the following:
+// {
+// 		accountRecoverySetting: {
+// 			recoveryMechanisms: [{
+// 				name: 'verified_email',
+// 				priority: 1
+// 			}]
+// 		},
+// 		adminCreateUserConfig: {
+// 			allowAdminCreateUserOnly: false
+// 		},
+// 		arn: 'arn:aws:cognito-idp:ap-southeast-2:123456:userpool/ap-southeast-2_rxfg32d6',
+// 		creationDate: '2022-05-20T13:13:31Z',
+// 		emailConfiguration: {
+// 			emailSendingAccount: 'COGNITO_DEFAULT'
+// 		},
+// 		endpoint: 'cognito-idp.ap-southeast-2.amazonaws.com/ap-southeast-2_rxfg32d6',
+// 		estimatedNumberOfUsers: 0,
+//		id: "ap-southeast-2_rxfg32d6",
+//		lambdaConfig: {
+//			postConfirmation: "arn:aws:lambda:ap-southeast-2:123456:function:authserver-post-confirmation-prod",
+//			preSignUp: "arn:aws:lambda:ap-southeast-2:123456:function:authserver-pre-signup-prod"
+//		},
+//		lastModifiedDate: "2022-05-20T13:13:31Z",
+//		mfaConfiguration: "OFF",
+//		name: "authserver-prod",
+//		passwordPolicy: {
+//			minimumLength: 6,
+//			requireLowercase: true,
+//			requireNumbers: true,
+//			requireSymbols: true,
+//			requireUppercase: true,
+//			temporaryPasswordValidityDays: 7,
+//		},
+//		tags: {
+//			Env: "prod",
+//			Name: "authserver-prod",
+//			Project: "authserver"
+//		},
+//		tagsAll: {
+//			Env: "prod",
+//			Name: "authserver-prod",
+//			Project: "authserver"
+//		},
+//		urn: "urn:pulumi:prod::authserver::aws:cognito/userPool:UserPool::authserver-prod",
+//		usernameAttributes: [
+//			'email'
+//		],
+//		usernameConfiguration: {
+//			caseSensitive: true
+//		},
+//		verificationMessageTemplate  : {
+//			defaultEmailOption: "CONFIRM_WITH_LINK"
+//		},
+// 		domain: {
+//			awsAccountId: "123456",
+//			cloudfrontDistributionArn: "d18k7b2git647n.cloudfront.net",
+//			domain: "authserver-prod",
+//			endpoint: "https://authserver-prod.auth.ap-southeast-2.amazoncognito.com",
+//			id: "authserver-prod",
+//			s3Bucket: "aws-cognito-prod-syd-assets",
+//			urn: "urn:pulumi:prod::authserver::aws:cognito/userPoolDomain:UserPoolDomain::authserver-prod-domain",
+//			userPoolId: "ap-southeast-2_rxfg32d6",
+//			version: "20220520131333"
+// 		},
+// 		userGroups: [{
+//			id: "ap-southeast-2_rxfg32d6/tester",
+//			name: "tester",
+//			precedence: 0,
+//			urn: "urn:pulumi:prod::authserver::aws:cognito/userGroup:UserGroup::tester",
+//			userPoolId: "ap-southeast-2_rxfg32d6",
+// 		}],
+// 		permissions: [{ action:'lambda:InvokeFunction' }] // Permission on each Lambda trigger,
+// 		defaultApp: {
+//			accessTokenValidity: 1,
+//			allowedOauthFlows: [
+//				"code"
+//			],
+//			allowedOauthFlowsUserPoolClient: true,
+//			allowedOauthScopes: [
+//				"openid",
+//				"phone",
+//				"profile",
+//				"email"
+//			],
+//			callbackUrls: [
+//				"https://fdewcds3423.cloudfront.net"
+//			],
+//			clientSecret: "[secret]",
+//			defaultRedirectUri: "https://fdewcds3423.cloudfront.net",
+//			enableTokenRevocation: true,
+//			explicitAuthFlows: [
+//				"ALLOW_ADMIN_USER_PASSWORD_AUTH",
+//				"ALLOW_USER_SRP_AUTH",
+//				"ALLOW_USER_PASSWORD_AUTH",
+//				"ALLOW_REFRESH_TOKEN_AUTH",
+//				"ALLOW_CUSTOM_AUTH"
+//			],
+//			generateSecret: false,
+//			hostedUI: {
+//				loginUrl: "https://authserver-prod.auth.ap-southeast-2.amazoncognito.com/login?client_id=32e...",
+//				signupUrl: "https://authserver-prod.auth.ap-southeast-2.amazoncognito.com/signup?client_id=32eu..."
+//			},
+//			id: "fewr32432d2r32d2d",
+//			idTokenValidity: 1,
+//			name: "authserver-app-prod",
+//			preventUserExistenceErrors: "ENABLED",
+//			refreshTokenValidity: 30,
+//			supportedIdentityProviders: [
+//				"COGNITO"
+//			],
+//			tokenValidityUnits: {
+//				accessToken: "hours",
+//				idToken: "hours",
+//				refreshToken: "days"
+//			},
+//			userPoolId: "ap-southeast-2_rxfg32d6"	
+// 		}
+// }
+```
+
+> NOTES:
+> - By default, the signup requires a unique immutable username which can be anything. To add support for mutable 'email', 'phone' or 'preferred_username' username, use the 'username.aliases' property. Use the 'username.use' property to add immutable support to use 'email' or 'phone' as username.
+> - By default, the email confirmation method uses a link. To change this to use a code, use the 'email.verification.confirmType' property.
+
+#### Triggers
+##### Pre-signup Lambda
+
+The pre-signup lambda is triggered when a new user signs up, just after the user is successfully added to the pool. If this trigger fails, the entire operation is aborted and rolled back. This trigger is typically used to synchronize the Cognito user details with your own backend (e.g., `user` tables on your own database).
+
+The payload received by this lambda is similar to this:
+
+```js
+{
+	"version": "1",
+	"region": "ap-southeast-2",
+	"userPoolId": "ap-southeast-2_tMBCrsw9Y",
+	"userName": "3931fffa-85f2-4821-aeac-22ee804bf379",
+	"callerContext":
+	{
+		"awsSdkVersion": "aws-sdk-unknown-unknown",
+		"clientId": "26tetpqo2sils133ho8eijhh7u"
+	},
+	"triggerSource": "PreSignUp_SignUp",
+	"request":
+	{
+		"userAttributes":
+		{
+			"email": "nic@example.com"
+		},
+		"validationData": null
+	},
+	"response":
+	{
+		"autoConfirmUser": false,
+		"autoVerifyEmail": false,
+		"autoVerifyPhone": false
+	}
+}
+```
+
+##### Post confirmation Lambda
+
+The post-confirmation lambda is triggered when the user is confirmed. This can happen automatically during the signup process or manually when a user has to confirm their details (e.g., email, phone number). This trigger is typically used to add the user to a pre-configured Cognito User Group. 
+
+The payload received by this lambda is similar to this:
+
+```js
+{
+	"version": "1",
+	"region": "ap-southeast-2",
+	"userPoolId": "ap-southeast-2_tMBCrsw9Y",
+	"userName": "3931fffa-85f2-4821-aeac-22ee804bf379",
+	"callerContext":
+	{
+		"awsSdkVersion": "aws-sdk-unknown-unknown",
+		"clientId": "26tetpqo2sils133ho8eijhh7u"
+	},
+	"triggerSource": "PostConfirmation_ConfirmSignUp",
+	"request":
+	{
+		"userAttributes":
+		{
+			"sub": "3931fffa-85f2-4821-aeac-22ee804bf379",
+			"cognito:email_alias": "nic@example.com",
+			"email_verified": "false",
+			"cognito:user_status": "CONFIRMED",
+			"email": "nic@example.com"
+		}
+	},
+	"response":
+	{}
+}
+```
+
+### App client
+
+```js
+const app = new cognito.App({
+	name: `${PROJ}-app-${ENV}`,
+	userPool: {
+		id: userPool.pool.id,
+		endpoint: userPool.domain.endpoint
+	},
+	oauth: {
+		// disable: false, // Default false
+		grantTypes:['code', 'password', 'refresh_token'],
+		passwordModes:['srp', 'admin', 'standard'],
+		scopes: ['phone', 'email', 'openid', 'profile'],
+		// secret: false // Default false. When set to true, a secret is generated. Use this when for server-side authentication. WARNING: True forces the secret to be passed during the authorizaton_code flow, which is not suitable for a SPA or PWA.
+	},
+	// tokenDuration: {
+	// 	idToken: {
+	// 		value: 1, // Default 1.
+	// 		unit: 'hours' // Default 'hours'. Allowed values: 'seconds', 'minutes', 'hours' (default), 'days'
+	// 	},
+	// 	accessToken: {
+	// 		value: 1, // Default 1.
+	// 		unit: 'hours' // Default 'hours'. Allowed values: 'seconds', 'minutes', 'hours' (default), 'days'
+	// 	},
+	// 	refreshToken: {
+	// 		value: 30, // Default 30.
+	// 		unit: 'hours' // Default 'days'. Allowed values: 'seconds', 'minutes', 'hours', 'days' (default)
+	// 	}
+	// },
+	allowedUrls:{
+		callbacks:['https://fdewcds3423.cloudfront.net'],
+		// logouts: ['https://fdewcds3423.cloudfront.net/logout']
+	},
+	// idps:['facebook', 'google'], // Allowed values: 'facebook', 'google', 'amazon', 'apple', 'oidc', 'saml'
+})
+
+unwrap(app).apply(v => console.log(v))
+
+// {
+//		accessTokenValidity: 1,
+//		allowedOauthFlows: [
+//			"code"
+//		],
+//		allowedOauthFlowsUserPoolClient: true,
+//		allowedOauthScopes: [
+//			"openid",
+//			"phone",
+//			"profile",
+//			"email"
+//		],
+//		callbackUrls: [
+//			"https://fdewcds3423.cloudfront.net"
+//		],
+//		clientSecret: "[secret]",
+//		defaultRedirectUri: "https://fdewcds3423.cloudfront.net",
+//		enableTokenRevocation: true,
+//		explicitAuthFlows: [
+//			"ALLOW_ADMIN_USER_PASSWORD_AUTH",
+//			"ALLOW_USER_SRP_AUTH",
+//			"ALLOW_USER_PASSWORD_AUTH",
+//			"ALLOW_REFRESH_TOKEN_AUTH",
+//			"ALLOW_CUSTOM_AUTH"
+//		],
+//		generateSecret: false,
+//		hostedUI: {
+//			loginUrl: "https://authserver-prod.auth.ap-southeast-2.amazoncognito.com/login?client_id=32e...",
+//			signupUrl: "https://authserver-prod.auth.ap-southeast-2.amazoncognito.com/signup?client_id=32eu..."
+//		},
+//		id: "fewr32432d2r32d2d",
+//		idTokenValidity: 1,
+//		name: "authserver-app-prod",
+//		preventUserExistenceErrors: "ENABLED",
+//		refreshTokenValidity: 30,
+//		supportedIdentityProviders: [
+//			"COGNITO"
+//		],
+//		tokenValidityUnits: {
+//			accessToken: "hours",
+//			idToken: "hours",
+//			refreshToken: "days"
+//		},
+//		userPoolId: "ap-southeast-2_rxfg32d6"	
+// }
+```
+
+### Identity pool
+
+### Resource server
 
 ## EC2
 
@@ -920,7 +1378,7 @@ const main = async () => {
 	})
 
 	// Lambda
-	const lambdaOutput = new Lambda({
+	const lambda = new Lambda({
 		name: PROJECT,
 		fn: {
 			runtime: 'nodejs12.x', 
@@ -932,8 +1390,7 @@ const main = async () => {
 			securityGroupIds:[
 				// Use the 'accessToEfsSecurityGroup' so that this lambda can access the EFS filesystem.
 				accessToEfsSecurityGroup.id
-			], 
-			enableENIcreation: true
+			]
 		},
 		fileSystemConfig: {
 			arn: efsOutput.accessPoint.arn,
@@ -948,7 +1405,7 @@ const main = async () => {
 		vpc: vpcOutput,
 		accessToEfsSecurityGroup,
 		efs: efsOutput,
-		lambda: lambdaOutput
+		lambda
 	}
 }
 
@@ -986,6 +1443,46 @@ new Lambda({
 
 __IMPORTANT__: When using Docker, please make sure that your image uses the same architecture (i.e., `x86_64` vs `arm64`) then your Lambda OS. DO NOT USE something like `FROM amazon/aws-lambda-nodejs:14` as this is equivalent to the latest digest. Who knows what architecture the latest digest uses. Instead, browse the [Docker Hub registry](https://hub.docker.com/r/amazon/aws-lambda-nodejs/tags) and find the tag that explicitly supports your OS architecture. For example, `FROM amazon/aws-lambda-nodejs:14.2021.09.29.20` uses `linux/arm64` while `14.2021.10.14.13` uses `linux/amd64`.
 
+##### Use Security Group resources rather than IDs when configuring Lambda in a VPC
+
+As described in the next section called [Lambda in private subnets](#lambda-in-private-subnets), Lambdas can be provisioned so that they can access your private subnet. In the background, an ENI is provisioned to connect that Lambda hosted in AWS private cloud to your private subnet. This configuration is done via the `vpcConfig` property:
+
+```js
+const mySg = createSomeSecurityGroup()
+
+const lambda = new Lambda({
+	// ... other settings
+	vpcConfig: {
+		subnetIds: vpc.isolatedSubnetIds,
+		securityGroupIds:[
+			mySg.id
+		]
+	}
+})
+```
+
+This configuration can be depployed successfully, but its destruction will get stuck because of the `mySg` security group. If you head to the AWS Console and try to manually delete `mySg`, an error message will indicate that it cannot be deleted because it is attached to ENIs. You must then manually detach `mySg` from those ENIs before being able to re-run the `pulumi destroy` command again. 
+
+This happens because the order in which those resources should be destroyed is incorrect. The Lambda should be destroyed before the security group, but because `mySg` was reference via its ID in the Lambda, the Lambda cannot add it to its `dependsOn` property. 
+
+To fix this, use this instead:
+
+```js
+const mySg = createSomeSecurityGroup()
+
+const lambda = new Lambda({
+	// ... other settings
+	vpcConfig: {
+		subnetIds: vpc.isolatedSubnetIds,
+		securityGroups:[
+			mySg
+		]
+	}
+})
+```
+
+> The same remark applies to the `subnetIds` property which could be replaced by `subnets`.
+
 ### Basic lambda
 
 ```js
@@ -1010,7 +1507,9 @@ const l = new Lambda({
 })
 
 unwrap(l).apply(v => {
-	console.log(v.lambda)
+	console.log(v.id)
+	console.log(v.name)
+	console.log(v.arn)
 	console.log(v.role)
 	console.log(v.logGroup)
 })
@@ -1097,7 +1596,7 @@ const tags = {
 	Region: REGION
 }
 
-const lambdaOutput = new Lambda({
+const lambda = new Lambda({
 	name: PROJECT,
 	fn: {
 		runtime: 'nodejs12.x', 	
@@ -1114,7 +1613,7 @@ const api = new awsx.apigateway.API(PROJECT, {
 		{
 			method: 'GET', 
 			path: '/{subFolder}/{subSubFolders+}', 
-			eventHandler: lambdaOutput.lambda
+			eventHandler: lambda
 		}
 	]
 })
@@ -1131,7 +1630,7 @@ Cloudwatch could be set up via policies as explained in the [next section](#conf
 ```js
 const { aws:{ Lambda } } = require('@cloudlessopenlabs/pulumix')
 
-const lambdaOutput = new Lambda({
+const lambda = new Lambda({
 	// ...
 	cloudwatch: true,
 	logsRetentionInDays: 7 // This is optional. The default is 0 (i.e., never expires). 
@@ -1142,10 +1641,18 @@ const lambdaOutput = new Lambda({
 
 > Tips:
 > - Inspect AWS managed policies to see how their statement is structured. You can easily do this with `npx get-policies`.
-> - To find the right action, use this link: https://iam.cloudonaut.io/
+> - To find the right action, use this: `npx get-aws-actions`
 > - Please refer to the [Annexes](#annexes) in the [__Policies examples__](#policies-examples) section for common examples.
 
-To illustrate this topic, let's see how we could configure CloudWatch so the Lambda can send its logs to a log group. To enable this setup, we need to create a new policy that allows the creations of log groups, log streams and log event as associate that policy to the Lambda's role.
+To illustrate this topic, let's see how we could configure CloudWatch so the Lambda can send its logs to a log group (__NOTE:__ because this is such a common use case, this operation could be simplified by using the `cloudwatch: true` property on the Lambda itself). To enable this setup, we need to create a new policy that allows the creations of log groups, log streams and log event as associate that policy to the Lambda's role.
+
+There are 2 ways to create a new policy and associate it to a Lambda:
+1. [Pre-lambda policy creation](#pre-lambda-policy-creation): This is the most common way to add a policy onto a Lambda. 
+2. [Post-lambda policy creation](#post-lambda-policy-creation): Use this strategy when the policy can only be added after the Lambda is created.
+
+#### Pre-lambda policy creation
+
+This is the most common way to add a policy onto a Lambda. If the policy requires information coming from the Lambda after it has been created, than use the [Post-lambda policy creation strategy](#post-lambda-policy-creation) instead.
 
 ```js
 // IAM: Allow lambda to create log groups, log streams and log events.
@@ -1167,7 +1674,7 @@ const cloudWatchPolicy = new aws.iam.Policy(PROJECT, {
 	})
 })
 
-const lambdaOutput = new Lambda({
+const lambda = new Lambda({
 	name: PROJECT,
 	fn: {
 		runtime: 'nodejs12.x', 
@@ -1182,7 +1689,7 @@ const lambdaOutput = new Lambda({
 
 > TIPS: Leverage existing AWS Managed policies instead of creating your own each time (use `npx get-policies` to find them). This example could be re-written as follow:
 > ```js
-> const lambdaOutput = new Lambda({
+> const lambda = new Lambda({
 > 	name: PROJECT,
 > 	fn: {
 >		runtime: 'nodejs12.x', 
@@ -1197,12 +1704,48 @@ const lambdaOutput = new Lambda({
 >
 > Because enabling CloudWatch on a Lambda is so common, this policy can be automatically toggled as follow:
 >```js
-> const lambdaOutput = new Lambda({
+> const lambda = new Lambda({
 > 	// ...
 > 	cloudwatch: true,
 > 	logsRetentionInDays: 7 // This is optional. The default is 0 (i.e., never expires). 
 > })
 >```
+
+#### Post-lambda policy creation
+
+Use the `Lambda.attachPolicy` API. This API is generally used instead of the [Pre-lambda policy creation startegy](#pre-lambda-policy-creation) when, for whatever reasons, the policy can only be added after the Lambda is created.
+
+```js
+const lambda = new Lambda({
+	name: PROJECT,
+	fn: {
+		runtime: 'nodejs12.x', 
+		dir: resolve('./app')
+	},
+	timeout:30, 
+	memorySize:128, 
+	policies: [cloudWatchPolicy],
+	tags
+})
+
+Lambda.attachPolicy(lambda, {
+	name: PROJECT,
+	path: '/',
+	description: 'IAM policy for logging from a lambda',
+	policy: JSON.stringify({
+		Version: '2012-10-17',
+		Statement: [{
+			Action: [
+				'logs:CreateLogGroup',
+				'logs:CreateLogStream',
+				'logs:PutLogEvents'
+			],
+			Resource: 'arn:aws:logs:*:*:*',
+			Effect: 'Allow'
+		}]
+	})
+})
+```
 
 ### Letting other AWS services to access a lambda
 
@@ -1225,7 +1768,7 @@ new aws.lambda.Permission(name, {
 const { aws:{ Lambda } } = require('@cloudlessopenlabs/pulumix')
 const { resolve } = require('path')
 
-const lambdaOutput = new Lambda({
+const lambda = new Lambda({
 	name: 'my-example',
 	fn: {
 		runtime: 'nodejs12.x', 
@@ -1260,7 +1803,7 @@ By default, the event object sent to the Lambda is similar to this:
 This object can be fully replaced with your own via the optional `schedule.payload` property:
 
 ```js
-const lambdaOutput = new Lambda({
+const lambda = new Lambda({
 	name: 'my-example',
 	fn: {
 		runtime: 'nodejs12.x', 
@@ -1333,7 +1876,7 @@ const ENV = pulumi.getStack()
 const PROJ = pulumi.getProject()
 const PROJECT = `${PROJ}-${ENV}`
 
-const lambdaOutput = new Lambda({
+const lambda = new Lambda({
 	name: PROJECT,
 	fn: {
 		dir: resolve('./app'),
@@ -1456,7 +1999,7 @@ const lambdaLayerOutput2 = new LambdaLayer({
 	tags
 })
 
-const lambdaOutput = new Lambda({
+const lambda = new Lambda({
 	name: PROJECT,
 	fn: {
 		runtime: RUNTIME, 	
@@ -1472,7 +2015,7 @@ const lambdaOutput = new Lambda({
 })
 
 module.exports = {
-	lambda: lambdaOutput,
+	lambda,
 	lambdaLayer: lambdaLayerOutput1
 }
 
@@ -1531,7 +2074,7 @@ module.exports = {
 To publish the latest deployment to a new version, use the `publish` property:
 
 ```js
-const lambdaOutput = new Lambda({
+const lambda = new Lambda({
 	name: PROJECT,
 	fn: {
 		runtime: RUNTIME, 	
@@ -1551,7 +2094,7 @@ To create an alias:
 const testLambdaAlias = new aws.lambda.Alias('testLambdaAlias', {
 	name: 'prod',
 	description: 'a sample description',
-	functionName: lambdaOutput.arn,
+	functionName: lambda.arn,
 	functionVersion: '1',
 	routingConfig: {
 		additionalVersionWeights: {
@@ -1562,6 +2105,8 @@ const testLambdaAlias = new aws.lambda.Alias('testLambdaAlias', {
 ```
 
 Full API doc at https://www.pulumi.com/registry/packages/aws/api-docs/lambda/alias/.
+
+### Lambda in private subnets
 
 ## AWS Policy
 
