@@ -79,6 +79,7 @@ This sections describe 2 categories of NPM scripts:
 		"prev": "func() { pulumi preview -s YOUR_ORG/$1; }; func",
 		"out": "func() { pulumi stack output -s YOUR_ORG/$1; }; func",
 		"refresh": "func() { pulumi refresh -s YOUR_ORG/$1 -y; }; func",
+		"cancel": "func() { pulumi cancel -s YOUR_ORG/$1 -y; }; func",
 		"blast": "func() { pulumi destroy -s YOUR_ORG/$1; }; func",
 		"clean": "func() { cp Pulumi.$1.yaml Pulumi.$1.backup.yaml; pulumi stack rm YOUR_ORG/$1; cp Pulumi.$1.backup.yaml Pulumi.$1.yaml; rm -rf Pulumi.$1.backup.yaml; }; func",
 		"import": "func() { pulumi stack export -s YOUR_ORG/$1 > stack.json; }; func",
@@ -96,6 +97,7 @@ This sections describe 2 categories of NPM scripts:
 - `npm run prev dev`: Previews the dev stack.
 - `npm run out dev`: Prints the dev stack's outputs. 
 - `npm run refresh dev`: Update the Pulumi stack using the real stack as reference. Used to remove drift. This has no consequences on your physical files.
+- `npm run cancel dev`: Cancels the current Pulumi deployment.
 - `npm run blast dev`: Destroys the dev stack.
 - `npm run remove dev`: Removes the dev stack.
 - `npm run import dev`: Imports the Pulumi dev state into a local `./stack.json` file. Use this to inspect all resources or to fix a `pending_operations` issues.
