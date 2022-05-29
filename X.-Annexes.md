@@ -77,7 +77,7 @@ This sections describe 2 categories of NPM scripts:
 	"scripts": {
 		"up": "func() { pulumi up -s YOUR_ORG/$1 -y; }; func",
 		"prev": "func() { pulumi preview -s YOUR_ORG/$1; }; func",
-		"out": "func() { pulumi stack output -s YOUR_ORG/$1; }; func",
+		"out": "func() { pulumi stack output -s YOUR_ORG/$1 --json; }; func",
 		"refresh": "func() { pulumi refresh -s YOUR_ORG/$1 -y; }; func",
 		"cancel": "func() { pulumi cancel -s YOUR_ORG/$1 -y; }; func",
 		"blast": "func() { pulumi destroy -s YOUR_ORG/$1; }; func",
