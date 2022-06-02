@@ -29,6 +29,10 @@
 >		- [App client](#app-client)
 >		- [Identity pool](#identity-pool)
 >		- [Resource server](#resource-server)
+>		- [Examples](#cognito-examples)
+>			- [Configuring a direct signup without any user confirmation](#configuring-a-direct-signup-without-any-user-confirmation)
+>			- [Configuring signup with required email confirmation for account activation](#configuring-signup-with-required-email-confirmation-for-account-activation)
+>			- [Configuring signup attributes](#configuring-signup-attributes)
 >	- [ECR](#ecr)
 >	- [EC2](#ec2)
 >	- [EFS](#efs)
@@ -763,6 +767,10 @@ AWS Cognito is a fully-managed AWS Auth Server as a Service. It requires to crea
 - An optional [identity pool](#identity-pool) if the authenticated user must access AWS resources (e.g., S3).
 - An optional [resource server](#resource-server) if you must define custom scopes.
 
+Configuring Cognito is not trivial. The easiest is to refer to some examples:
+- [Configuring a direct signup without any user confirmation](#configuring-a-direct-signup-without-any-user-confirmation): This is the easiest, but also the least robust and secured.
+- [Configuring signup with required email confirmation for account activation](#configuring-signup-with-required-email-confirmation-for-account-activation): Most standard approach.
+
 ### User Pool with a domain
 
 The user pool is the container that stores users. To allow user to signin/signup, you must also add:
@@ -816,11 +824,9 @@ const userPool = new cognito.UserPool({
 	// 		arn: 'arn:of:the:ses:service'
 	// 	},
 	// 	verification: {
+	// 		confirmType: 'link', // Valid values: 'code', 'link' (default)
 	// 		subject: 'Welcome',
-	// 		subjectByLink: 'Welcome',
-	// 		message: 'Welcome and thanks for joining',
-	// 		messageByLink: 'Welcome',
-	// 		confirmType: 'link' // Valid values: 'code', 'link' (default)
+	// 		message: 'Welcome and thanks for joining. Please click on {##this link##} to activate your account.', // WARNING: This message MUST contain certain characters based on the confirmType's value. If confirmType is 'code', this text must contain '{####}'. If it is 'link', this text must contain '{##whatever you want here##}'.
 	// 	}
 	// },
 	// sms: {
@@ -1175,6 +1181,189 @@ unwrap(app).apply(v => console.log(v))
 ### Identity pool
 
 ### Resource server
+
+### Cognito examples
+#### Configuring a direct signup without any user confirmation
+
+The following configuration provisions:
+- A user pool to store users.
+- A domain provisioned by AWS on its `.amazoncognito.com` domain to access the Auth Server.
+- An App to host a signin/signup hosted UI and interact with the Auth Server.
+- A Pre-signup lambda to:
+	- auto-confirm and auto-verify the user.
+	- Sync that user to another data store (most likely the user table in your own database).
+
+What is important to understand with the following code snippet is that:
+- Upon successful signup, the user will be immediately redirected to the callback URL.
+- The [pre-signup Lambda](#pre-signup-lambda) must mutate the event it receives and return that object in order to mark the user as _verified_ and _confirmed_. If the user is not confirmed, they wont be able to login. If they are not verified, they won't be able to reset their password using their email (notice that the __`recoveryMechanisms`__ property is set to `'email'`). The mutation looks like this:
+```js
+event.response.autoConfirmUser = true
+event.response.autoVerifyEmail = true		
+event.response.autoVerifyPhone = true
+```
+
+> NOTES:
+>	- The `recoveryMechanisms` won't work if the associated `autoVerify<MECHANISM>` property is not true.
+
+```js
+const { aws: { cognito }, getProject, unwrap } = require('@cloudlessopenlabs/pulumix')
+
+const BACKEND = {} // { backend:'s3' }
+const { project:PROJ, stack:ENV } = getProject(BACKEND)
+const PROJECT = `${PROJ}-${ENV}`
+
+const preSignup = createSomePreSignUpLamda()
+
+const userPool = new cognito.UserPool({
+	name: PROJECT, 
+	domain: {
+		name: PROJECT,
+	},
+	username: {
+		use:['email']
+	},
+	recoveryMechanisms: ['email'], // Default null. Supported values: 'email', 'phone'
+	hooks: {
+		preSignUp
+	},
+	passwordPolicy: {
+		minimumLength: 6,
+		requireLowercase: true,
+		requireNumbers: true,
+		requireSymbols: true,
+		requireUppercase: true
+	}, 
+	defaultApp: {
+		oauth: {
+			grantTypes:['code', 'password', 'refresh_token'],
+			passwordModes:['srp', 'admin', 'standard'],
+			scopes: ['phone', 'email', 'openid', 'profile'],
+		},
+		allowedUrls:{
+			callbacks:['https://fdewcds3423.cloudfront.net'],
+		}
+	},
+	protect: false,
+	tags: {
+		Project: PROJ,
+		Env: ENV
+	}
+})
+```
+
+#### Configuring signup with required email confirmation for account activation
+
+The following configuration provisions:
+- A user pool to store users.
+- A domain provisioned by AWS on its `.amazoncognito.com` domain to access the Auth Server.
+- An App to host a signin/signup hosted UI and interact with the Auth Server.
+- A Pre-signup lambda to:
+	- Sync that user to another data store (most likely the user table in your own database).
+
+As opposed to the [previous example](#configuring-a-direct-signup-without-any-user-confirmation), upon successful signup, the user is redirected to an intermediate page prompting them to click continue after the activation step has been completed. This activation step is toggled via the __`autoVerifiedAttributes`__. When that property is set, an activation is sent (via the channels defined in the `autoVerifiedAttributes`) to the user (1).
+
+Optionally, the activation message can be configured as follow:
+- `email.ses` property (default null). This is the email service. By default, Cognito is used (which uses SES behind the scene). This is not the recommended option for production use as the from email is no-reply@verificationemail.com which is flagged as spam by most email providers.
+- `email.verification` property (default null). This object allows to configured the message sent. The `email.verification.confirmType` can be blank (default `link`). 
+
+> __IMPORTANT__: If the `email.verification.message` is set, it MUST contain one of those two tokens:
+>	- `{####}`: This token is required in the text message is the confirmType is 'code' (e.g., 'Welcome. Use this code to activate your account: {####}').
+>	- `{##whatever text your need here##}`: This token is required in the text message is the confirmType is empty or set to 'link' (e.g., 'Welcome. Click on {##this link##} to activate your account.').
+
+Finally, the [pre-signup Lambda](#pre-signup-lambda) does not have to mutate the event payload to set the `autoConfirmUser`, `autoVerifyEmail`, or `autoVerifyPhone` flags.
+
+> (1) The values in the `autoVerifiedAttributes` must match the required attributes provided by the user during the signup. Configuring those attributes can be done in a couple of ways. Either the attribute (e.g., email) is set via the `username`, or it is set via the `attributes` property. More about the `attributes` property in the [Configuring signup attributes](#configuring-signup-attributes) example.
+
+```js
+const { aws: { cognito }, getProject, unwrap } = require('@cloudlessopenlabs/pulumix')
+
+const BACKEND = {} // { backend:'s3' }
+const { project:PROJ, stack:ENV } = getProject(BACKEND)
+const PROJECT = `${PROJ}-${ENV}`
+
+const preSignup = createSomePreSignUpLamda()
+
+const userPool = new cognito.UserPool({
+	name: PROJECT, 
+	domain: {
+		name: PROJECT,
+	},
+	username: {
+		use:['email']
+	},
+	autoVerifiedAttributes: ['email'], // Default null. Supported values: 'email', 'phone'
+	recoveryMechanisms: ['email'], // Default null. Supported values: 'email', 'phone'
+	email: {
+		verification: {
+			confirmType: 'link', // Valid values: 'code', 'link' (default)
+			subject: 'Welcome',
+			message: 'Welcome and thanks for joining. Please click on {##this link##} to activate your account.', // WARNING: This message MUST contain certain characters based on the confirmType's value. If confirmType is 'code', this text must contain '{####}'. If it is 'link', this text must contain '{##whatever you want here##}'.
+		}
+	},
+	hooks: {
+		preSignUp
+	},
+	passwordPolicy: {
+		minimumLength: 6,
+		requireLowercase: true,
+		requireNumbers: true,
+		requireSymbols: true,
+		requireUppercase: true
+	}, 
+	defaultApp: {
+		oauth: {
+			grantTypes:['code', 'password', 'refresh_token'],
+			passwordModes:['srp', 'admin', 'standard'],
+			scopes: ['phone', 'email', 'openid', 'profile'],
+		},
+		allowedUrls:{
+			callbacks:['https://fdewcds3423.cloudfront.net'],
+		}
+	},
+	protect: false,
+	tags: {
+		Project: PROJ,
+		Env: ENV
+	}
+})
+```
+
+#### Configuring signup attributes
+
+It is not unusual to require more than the email or phone number during a signup process (e.g., first name, last name, ...). In this case, you should use the `attributes` property.
+
+There are 2 types of attributes:
+- Standard (i.e., used by the OIDC): e.g., given_name, family_name, address, ... (full list at https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-settings-attributes.html). Those attributes are automatically recognized by the out-of-the-box hosted UI and will appear in the signup form.
+- Custom: Non-standard attributes: For example: `hello_world`.
+
+> __WARNING__: Non-standard attributes have the following limitations:
+> - The cannot be set to required.
+> - The will not automatically appear in the hosted UI signup form.
+
+```js
+// List of all supported standard attributes: https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-settings-attributes.html
+const userPool = new cognito.UserPool({
+	// ... other props
+	attributes: {
+		given_name: {
+			type: 'string',
+			required: true
+		},
+		family_name: {
+			type: 'string',
+			required: true
+		},
+		phone_number: {
+			type: 'string',
+			required: true
+		},
+		hello: {
+			type: 'string',
+			required: false
+		}
+	}
+})
+```
 
 ## EC2
 
