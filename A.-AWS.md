@@ -3,6 +3,10 @@
 > * [General remarks](#general-remarks)
 >	- [Use `dependsOn` as much as possible](#use-dependson-as-much-as-possible)
 > * [Modules](#modules)
+>	- [API Gateway](#api-gateway)
+>		- [Basis usage](api-gateway---basic-usage)
+>		- [Logging](api-gateway---logging)
+>		- [Custom domain](api-gateway---custom-domain)
 >	- [AppSync](#appsync)
 >		- [Default AppSync settings](#default-appsync-settings)
 >		- [Auth with Cognito, OIDC and IAM](#auth-with-cognito-oidc-and-iam)
@@ -81,6 +85,9 @@
 >			- [Identity-based policies](#identity-based-policies)
 >			- [Resource-based policies](#resource-based-policies)
 >	- [Policies examples](#policies-examples)
+>		- [Read/write access to S3 objects](#readwrite-access-to-s3-objects)
+>		- [Read SSM Parameter Store](#read-ssm-parameter-store)
+>		- [Read Cloudwatch logs](#read-cloudwatch-logs)
 >	- [Docker files examples](#docker-files-examples)
 >		- [`Dockerfile` example](#dockerfile-example)
 >		- [`.dockerignore` example](#dockerignore-example)
@@ -112,6 +119,47 @@ Related topic:
 - [Use Security Group resources rather than IDs when configuring Lambda in a VPC](#use-security-group-resources-rather-than-ids-when-configuring-lambda-in-a-vpc)
 
 # Modules
+## API Gateway
+### API Gateway - Basis usage
+
+### API Gateway - Logging
+
+```js
+// WARNING: This is a global setting inside an AWS Account. 
+// Do not run this command in any other stack as it may creates side-effect
+const apiGatewaySettings = apiGateway.enableCloudwatch()
+```
+
+### API Gateway - Custom domain
+#### Completing the API Gateway custom domain challenge
+
+Error creating API Gateway Domain Name: BadRequestException: The specified SSL certificate doesn't exist, isn't in us-east-1 region, isn't valid, or doesn't include a valid certificate chain
+
+- Manually validate the ACM certificate:
+	- Browse to `AWS Certificate Manager (ACM)`.
+	- Select the `us-east-1` region.
+	- Select the certificate you just provisioned. Its status should be `Pending validation`.
+	- Copy those values:
+		- `CNAME name`
+		- `CNAME value`
+	- Browse to your DNS, select your domain and create a new `CNAME` record with the values above.
+	- Go back to `AWS Certificate Manager (ACM)` and wait until the status switches to `Success`.
+- Redeploy your pulumi stack.
+- Manually configure your DNS so that the traffic for your custom domain is redirected to your API Gateway. 
+	- Gets the DNS value:
+		- Browse to your API in the API Gateway console.
+		- Select the `Custom domain names` section, then select your custom domain.
+		- Under the `Configurations` tab, copy the `API Gateway domain name` value (this is a cloudfront URL)
+	- Create a new `A` record in your DNS to redirect traffic from your custom domain to the the cloudfront URL from the step above.
+		- Record type: `A` (__WARNING:__ Technically, it is not possible to use an A record with a value different from IP address. With AWS Route 53, it is possible via the `Alias` feature. With GoDaddy, this is called `CNAME Flattening`)
+		- Record name: Your custom domain.
+		- Record value: The cloudfront URL.
+
+
+#### Destroying an API Gateway with a custom domain
+
+If the API Gateway uses the _edge_ mode, the Certificate is used by a CloudFront distribution which takes a long time before it is deleted. This long deletion process will block for the Certificate deletion. Do not freak out something is wrong. It could take up to 30 minutes. You can interupt the deletion and restart later if you prefer.
+
 ## AppSync
 ### Default AppSync settings
 
@@ -2410,6 +2458,9 @@ const lambdaRolePolicyAttachment = new aws.iam.RolePolicyAttachment(`attached-po
 ```
 
 ## S3
+
+> For example of S3 bucket policies, please refer to the annexes under the [Read/write access to S3 objects](#readwrite-access-to-s3-objects) section.
+
 ### Creating a bucket
 
 No need to use this library. It is quite straightforward to do it with the standard Pulumi package:
