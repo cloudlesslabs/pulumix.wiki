@@ -94,7 +94,7 @@ This sections describe 2 categories of NPM scripts:
 
 > __NOTE__: When your stack lives under an organization, the stack must be prefixed with your organization's name. In the samples above, replace `YOUR_ORG` with your organization's name. If you wish to use your default Pulumi account, then delete the `YOUR_ORG/` prefix.
 
-- `npm run up dev`: Deploys the dev stack.
+- `npm run up dev`: Deploys the dev stack. This also automatically `git commit` and `git tag`.
 - `npm run prev dev`: Previews the dev stack.
 - `npm run out dev`: Prints the dev stack's outputs. 
 - `npm run refresh dev`: Update the Pulumi stack using the real stack as reference. Used to remove drift. This has no consequences on your physical files.
