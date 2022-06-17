@@ -75,7 +75,8 @@ This sections describe 2 categories of NPM scripts:
 ```js
 {
 	"scripts": {
-		"up": "func() { pulumi up -s YOUR_ORG/$1 -y; }; func",
+		"tag": "func() { git add --all; git commit -am \"deploy to $1\"; git tag -a $(date -u +%Y%m%d-%H%M%S-$1) -m $(date -u +%Y%m%d-%H%M%S-$1); }; func",
+		"up": "func() { pulumi up -s YOUR_ORG/$1 -y;npm run tag $1; }; func",
 		"prev": "func() { pulumi preview -s YOUR_ORG/$1; }; func",
 		"out": "func() { pulumi stack output -s YOUR_ORG/$1 --json; }; func",
 		"refresh": "func() { pulumi refresh -s YOUR_ORG/$1 -y; }; func",
