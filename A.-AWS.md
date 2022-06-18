@@ -71,12 +71,16 @@
 >	- [Secret](#secret)
 >		- [Getting stored secrets](#getting-stored-secrets)
 >	- [Security Group](#security-group)
+>	- [SNS](#sns)
+>		- [Confirming HTTP or HTTPS subscription](#confirming-http-or-https-subscription)
 >	- [SSM](#ssm)
 >		- [Parameter Store](#parameter-store)
 >			- [Storing and retrieving data with Parameter Store](#storing-and-retrieving-data-with-parameter-store)
 >			- [Using versions with Parameter Store](#using-versions-with-parameter-store)
 >	- [Step-function](#step-function)
 >	- [VPC](#vpc)
+> * [Troubleshooting](#troubleshooting)
+>	- [API Gateway - `No integration defined for method`](#api-gateway---no-integration-defined-for-method)
 > * [FAQ](#faq)
 >	- [How to create DB credentials in AWS Secret Manager?](#how-to-create-db-credentials-in-aws-secret-manager)
 > * [Annexes](#annexes)
@@ -2629,6 +2633,46 @@ console.log(sg)
 // }
 ```
 
+
+## SNS
+### Confirming HTTP or HTTPS subscription
+
+With `http` ot `https` protocols, a subscription to an SNS topic must be manually confirmed. It works as follow:
+- When the subscription is created, it sends an HTTP test payload to the subscribing endpoint. That payload looks like this:
+	- header:
+		- `x-amz-sns-topic-arn`: arn:aws:sns:ap-southeast-2:1234567:my-topic-name
+		- `CloudFront-Viewer-Country`: AU
+		- `CloudFront-Forwarded-Proto`: https
+		- `CloudFront-Is-Tablet-Viewer`: false
+		- `CloudFront-Is-Mobile-Viewer`: false
+		- `User-Agent`: Amazon Simple Notification Service Agent
+		- `x-amz-sns-message-type`: SubscriptionConfirmation
+		- `X-Forwarded-Proto`: https
+		- `CloudFront-Is-SmartTV-Viewer`: false
+		- `Host`: goanna.dev.cloudlesslabs.com
+		- `Accept-Encoding`: gzip,deflate
+		- `x-amz-sns-message-id`: 3fae3bd8-ba12-42a1-8e18-8ddba6f86a9b
+		- `X-Forwarded-Port`: 443
+		- `X-Amzn-Trace-Id: Root`: 1-62ac6eee-1b98f29974cabe767e2ddf6d
+		- `Via`: 1.1 11c9ed08d5e275cd06919cdd978badd6.cloudfront.net (CloudFront)
+		- `X-Amz-Cf-Id`: s_38D12gU31C8KBKHz5zoX_vLzi8yH9wxYXNjjRmwrO4xL-vjGuB3A==
+		- `X-Forwarded-For`: 54.240.194.75
+		- `CloudFront-Is-Desktop-Viewer`: true
+		- `Content-Type`: text/plain; charset=UTF-8
+	- body
+		- `Type` : SubscriptionConfirmation,
+		- `MessageId` : 3fae3bd8-ba12-42a1-8e18-8ddba6f86a9b,
+		- `Token` : 123456789876543212345678,
+		- `TopicArn` : arn:aws:sns:ap-southeast-2:1234567:my-topic-name,
+		- `Message` : You have chosen to subscribe to the topic arn:aws:sns:ap-southeast-2:1234567:my-topic-name.\nTo confirm the subscription, visit the SubscribeURL included in this message.,
+		- `SubscribeURL` : https://sns.ap-southeast-2.amazonaws.com/?Action=ConfirmSubscription&TopicArn=arn:aws:sns:ap-southeast-2:1234567:my-topic-name&Token=123456789876543212345678
+- You must capture that payload on the subscribing endpoint's backend and copy the value of the `body.SubscribeURL` field.
+- Login to the AWS console and browse to the subscriptions of your SNS topic.
+- Select the HTTP subscription and click on the `Confirm subscription` button. There, paste the `body.SubscribeURL` value copied in the previous step. 
+
+> WARNING: By default, the confirmation must be completed within 30 minutes. Use the `confirmationTimeoutInMinutes` to change that setting.
+
+
 ## SSM
 ### Parameter Store
 #### Storing and retrieving data with Parameter Store
@@ -2786,6 +2830,13 @@ console.log(vpc)
 This setup will divide the VPC's CIDR block in equal portions based on the total number of subnets created. The above example shows 6 subnets (3 public and 3 private). Because the example above did not specify any CIDR block for the VPC, it is set to `10.0.0.0/16` which represents 65,536 IP addresses. This means each subnet can use up to \~`10922` IP addresses. 
 
 The last thing to be aware of is that the private subnets will also provision 3 NATs in the public subnets. The temptation would be to use `isolated` subnets instead of private ones to save on money, but from my experience, this is pointless. You'll always end up internet access from your isolated subnets, so don't bother and setup private subnets from the beginning.
+
+# Troubleshooting
+## API Gateway - `No integration defined for method`
+
+This can happen when an update to an API Gateway's integration caused a delete and replace of that integration. If a stage and existing snapshots (aka deployments) already existed, those snapshot will fail with this error message because thay assume the integration to exist. 
+
+To fix this error, refresh the stack so that the deleted integration is synched with the stack and Pulumi figures out that it has to reprovisions that integration before updating the snapshot.
 
 # FAQ
 ## How to create DB credentials in AWS Secret Manager?
