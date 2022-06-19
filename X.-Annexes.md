@@ -76,7 +76,7 @@ This sections describe 2 categories of NPM scripts:
 {
 	"scripts": {
 		"tag": "func() { git add --all; git commit -am \"deploy to $1\"; git tag -a $(date -u +%Y%m%d-%H%M%S-$1) -m $(date -u +%Y%m%d-%H%M%S-$1); }; func",
-		"up": "func() { pulumi up -s YOUR_ORG/$1 -y;npm run tag $1; }; func",
+		"up": "func() { pulumi up -s YOUR_ORG/$1 -y;[ $? == 0 ] && npm run tag $1; }; func",
 		"prev": "func() { pulumi preview -s YOUR_ORG/$1; }; func",
 		"out": "func() { pulumi stack output -s YOUR_ORG/$1 --json; }; func",
 		"refresh": "func() { pulumi refresh -s YOUR_ORG/$1 -y; }; func",
@@ -94,7 +94,7 @@ This sections describe 2 categories of NPM scripts:
 
 > __NOTE__: When your stack lives under an organization, the stack must be prefixed with your organization's name. In the samples above, replace `YOUR_ORG` with your organization's name. If you wish to use your default Pulumi account, then delete the `YOUR_ORG/` prefix.
 
-- `npm run up dev`: Deploys the dev stack. This also automatically `git commit` and `git tag`.
+- `npm run up dev`: Deploys the dev stack. This also automatically `git commit` and `git tag` if the deployment is successful.
 - `npm run prev dev`: Previews the dev stack.
 - `npm run out dev`: Prints the dev stack's outputs. 
 - `npm run refresh dev`: Update the Pulumi stack using the real stack as reference. Used to remove drift. This has no consequences on your physical files.
