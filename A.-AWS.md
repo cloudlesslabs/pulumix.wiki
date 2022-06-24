@@ -54,6 +54,7 @@
 >			- [Post-lambda policy creation](#post-lambda-policy-creation)
 >		- [Letting other AWS services to access a lambda](#letting-other-aws-services-to-access-a-lambda)
 >		- [Scheduling a lambda](#scheduling-a-lambda)
+>		- [SQS event source](#sqs-event-source)
 >		- [Lambda with container](#lambda-with-container)
 >			- [code](#lambda-with-container-code)
 >			- [Setting up environment variables and passing arguments](#setting-up-environment-variables-and-passing-arguments)	
@@ -72,7 +73,16 @@
 >		- [Getting stored secrets](#getting-stored-secrets)
 >	- [Security Group](#security-group)
 >	- [SNS](#sns)
->		- [Confirming HTTP or HTTPS subscription](#confirming-http-or-https-subscription)
+>		- [Creating a new topic](#creating-a-new-topic)
+>		- [SNS subscriptions](#sns-subscriptions)
+>			- [Lambda subscription](#lambda-subscription)
+>			- [HTTP & HTTPS subscriptions](#http--https-subscriptions)
+>			- [SQS subscription](#sqs-subscription)
+>			- [Configuring a subscription's dead-letter queue](#configuring-a-subscriptions-dead-letter-queue)
+>			- [Confirming HTTP or HTTPS subscription](#confirming-http-or-https-subscription)
+>	- [SQS](#sqs)
+>		- [Creating a new queue](#creating-a-new-queue)
+>		- [Lambda/SQS event sourcing](#lambdasqs-event-sourcing)
 >	- [SSM](#ssm)
 >		- [Parameter Store](#parameter-store)
 >			- [Storing and retrieving data with Parameter Store](#storing-and-retrieving-data-with-parameter-store)
@@ -81,6 +91,7 @@
 >	- [VPC](#vpc)
 > * [Troubleshooting](#troubleshooting)
 >	- [API Gateway - `No integration defined for method`](#api-gateway---no-integration-defined-for-method)
+>	- [SQS - Dead-letter queue - `waiting for SQS Queue ... attributes to create: timeout while waiting for state to become 'equal' (last state: 'notequal', timeout: 2m0s)`](#sqs---dead-letter-queue---waiting-for-sqs-queue--attributes-to-create-timeout-while-waiting-for-state-to-become-equal-last-state-notequal-timeout-2m0s)
 > * [FAQ](#faq)
 >	- [How to create DB credentials in AWS Secret Manager?](#how-to-create-db-credentials-in-aws-secret-manager)
 > * [Annexes](#annexes)
@@ -98,6 +109,9 @@
 >	- [Generating SSH keys](#generating-ssh-keys)
 >	- [NodeJS snippet to get SSH public key](#nodejs-snippet-to-get-ssh-public-key)
 >	- [Setting up SSM in the AWS Console](#setting-up-ssm-in-the-aws-console)
+>	- [Lambda event source payload examples](#lambda-event-source-payload-examples)
+>		- [SQS event source mapping payload](#sqs-event-source-mapping-payload)
+>		- [SNS event source mapping payload](#sns-event-source-mapping-payload)
 > * [References](#references)
 
 # General remarks
@@ -2015,9 +2029,10 @@ const lambda = new Lambda({
 		runtime: 'nodejs12.x', 
 		dir: resolve('./app')
 	},
-	schedule: {
+	eventSources: [{
+		name: 'schedule',
 		expression: 'rate(1 minute)'
-	}
+	}]
 })
 ```
 
@@ -2041,7 +2056,7 @@ By default, the event object sent to the Lambda is similar to this:
 }
 ```
 
-This object can be fully replaced with your own via the optional `schedule.payload` property:
+This object can be fully replaced with your own via the optional `eventSources[name='schedule'].payload` property:
 
 ```js
 const lambda = new Lambda({
@@ -2050,14 +2065,34 @@ const lambda = new Lambda({
 		runtime: 'nodejs12.x', 
 		dir: resolve('./app')
 	},
-	schedule: {
+	eventSources: [{
+		name: 'schedule',
 		expression: 'rate(1 minute)',
 		payload: {
 			hello: 'World'
 		}
-	}
+	}]
 })
 ```
+
+### SQS event source
+
+```js
+const lambda = new Lambda({
+	name: 'my-example',
+	fn: {
+		runtime: 'nodejs12.x', 
+		dir: resolve('./app')
+	},
+	eventSources: [{
+		name: 'sqs',
+		queue: myQueue, // Also support { arn:myQueue.arn }
+		// filterCriteria: ... // Optional. Refer to doc: https://www.pulumi.com/registry/packages/aws/api-docs/lambda/eventsourcemapping/#sqs-with-event-filter
+	}]
+})
+```
+
+> __NOTE__: To configure a dead-letter queue that catches the SQS messages that could not be delivered to the Lambda, [add a dead-letter queue on `myQueue`](#creating-a-new-queue).
 
 ### Lambda with container
 
@@ -2635,7 +2670,114 @@ console.log(sg)
 
 
 ## SNS
-### Confirming HTTP or HTTPS subscription
+### Creating a new topic
+
+```js
+const { getProject, aws: { sns } } = require('@cloudlessopenlabs/pulumix')
+
+const BACKEND = { backend: 's3' }
+const PROTECT = false
+
+const { project:PROJ, createResourceName, stack:ENV } = getProject(BACKEND)
+
+const tags = {
+	Project: PROJ,
+	Env: ENV
+}
+
+const topic = new sns.Topic({
+	name: createResourceName(),
+	description: 'My new topic',
+	fifo: false, // If set to true, the 'name' is automatically suffixed with '.fifo' (unless the name is already suffixed with '.fifo')
+	tags,
+	protect: PROTECT
+})
+
+module.exports = {
+	topic
+}
+```
+
+### SNS subscriptions
+#### Lambda subscription
+
+```js
+const { aws: { Lambda, sns } } = require('@cloudlessopenlabs/pulumix')
+
+const topic = new sns.Topic({
+	// ...props
+})
+
+const lambda = new Lambda({
+	// ... props
+})
+
+const subscription = sns.Topic.createTopicSubscription(topic, {
+	name: 'my-lambda-sub',
+	lambda: lambda, // Needs at least those two props: { name:..., arn:... }.
+	// deadLetterQueue: true,
+	// tags,
+	// protect: PROTECT
+})
+```
+
+> To learn more about configuring the DLQ, please refer to the [Configuring a subscription's dead-letter queue](#configuring-a-subscriptions-dead-letter-queue) section.
+
+#### HTTP & HTTPS subscriptions
+
+> __WARNING:__ With this type of subscription, you must also manually validate the subscription to proove you own the HTTP(S) endpoint. To learn more about this topic, please refer to the [Confirming HTTP or HTTPS subscription](#confirming-http-or-https-subscription) section.
+
+```js
+const { aws: { sns } } = require('@cloudlessopenlabs/pulumix')
+
+const topic = new sns.Topic({
+	// ...props
+})
+
+const subscription = sns.Topic.createTopicSubscription(topic, {
+	name: 'my-http-sub',
+	https: 'https://example.com/?hello=world',
+	// http: 'http://example.com/?hello=world',
+	// deadLetterQueue: true,
+	// tags,
+	// protect: PROTECT
+})
+```
+
+> To learn more about configuring the DLQ, please refer to the [Configuring a subscription's dead-letter queue](#configuring-a-subscriptions-dead-letter-queue) section.
+
+#### SQS subscription
+
+```js
+const { aws: { sns, sqs } } = require('@cloudlessopenlabs/pulumix')
+
+const topic = new sns.Topic({
+	// ...props
+})
+
+const queue = new sqs.Queue({
+	// ... props
+})
+
+const subscription = sns.Topic.createTopicSubscription(topic, {
+	name: 'my-sqs-sub',
+	queue: myQueue // Also support { arn:myQueue.arn }
+	// deadLetterQueue: true,
+	// tags,
+	// protect: PROTECT
+})
+```
+
+> To learn more about configuring the DLQ, please refer to the [Configuring a subscription's dead-letter queue](#configuring-a-subscriptions-dead-letter-queue) section.
+
+#### Configuring a subscription's dead-letter queue
+
+Regarding `deadLetterQueue` property, it can be one of the following values:
+- `true`: This means a new Queue is created on-the-fly and used as the DLQ.
+- `Object`: It must contain an 'arn' and 'id' field. For example: `{ arn: otherQueue.arn, id:otherQueue.id }`.
+- `Output<Queue>`: Self-explanatory 
+
+#### Confirming HTTP or HTTPS subscription
 
 With `http` ot `https` protocols, a subscription to an SNS topic must be manually confirmed. It works as follow:
 - When the subscription is created, it sends an HTTP test payload to the subscribing endpoint. That payload looks like this:
@@ -2672,6 +2814,33 @@ With `http` ot `https` protocols, a subscription to an SNS topic must be manuall
 
 > WARNING: By default, the confirmation must be completed within 30 minutes. Use the `confirmationTimeoutInMinutes` to change that setting.
 
+## SQS
+### Creating a new queue
+
+```js
+const { aws: { sqs } } = require('@cloudlessopenlabs/pulumix')
+
+const queue = new sqs.Queue({
+	name: 'my-queue',
+	description: 'This is my queue',
+	// fifo: true, // Default false. When true, the 'name' is automatically suffixed with '.fifo', if that suffix is not set yet.
+	// redrivePolicy: {
+	// 	deadLetterQueue: true, // This automatically provisions a DLQ for this queue,
+	// 	maxReceiveCount: 4 // Default is 10
+	// }
+})
+```
+
+Regarding `redrivePolicy.deadLetterQueue`, it can be one of the following values:
+- `true`: This means a new Queue is created on-the-fly and used as the DLQ.
+- `Object`: It must contain an 'arn' field. For example: `{ arn: otherQueue.arn }`.
+- `Output<Queue>`: Self-explanatory 
+
+> __WARNING:__ The first time a DLQ is deployed on SQS, you may receive this error message: `waiting for SQS Queue ... attributes to create: timeout while waiting for state to become 'equal' (last state: 'notequal', timeout: 2m0s)`. To fix this, redeploy a second time.
+
+### Lambda/SQS event sourcing
+
+Please refer to the [SQS event source](#sqs-event-source) section.
 
 ## SSM
 ### Parameter Store
@@ -2837,6 +3006,10 @@ The last thing to be aware of is that the private subnets will also provision 3 
 This can happen when an update to an API Gateway's integration caused a delete and replace of that integration. If a stage and existing snapshots (aka deployments) already existed, those snapshot will fail with this error message because thay assume the integration to exist. 
 
 To fix this error, refresh the stack so that the deleted integration is synched with the stack and Pulumi figures out that it has to reprovisions that integration before updating the snapshot.
+
+## SQS - Dead-letter queue - `waiting for SQS Queue ... attributes to create: timeout while waiting for state to become 'equal' (last state: 'notequal', timeout: 2m0s)`
+
+Redeploy a second time and this will fix this issue.
 
 # FAQ
 ## How to create DB credentials in AWS Secret Manager?
@@ -3100,6 +3273,60 @@ The easiest way to configure the IAM roles an make sure that all EC2 instances w
 3. Select the `Host Management` option, then click `Next`.
 4. Use the default setting then click `Create`.
 5. You may have to wait up to 30 minutes before the systems are ready.
+
+## Lambda event source payload examples
+### SQS event source mapping payload
+
+```js
+{
+	"Records": [
+	{
+		"messageId": "xxxx-xxxx-xxx-xxxx-xxxx",
+		"receiptHandle": "AQEBpUhJm26...nTHgLuw7ARjfIlQE=",
+		"body": "Your message here. If this queues is an SNS topic subscription, the JSON SNS message is stringified here",
+		"attributes":
+		{
+			"ApproximateReceiveCount": "6",
+			"AWSTraceHeader": "Root=1234",
+			"SentTimestamp": "1656027806860",
+			"SenderId": "AIDAIY4XCTD3OFZN5ED42",
+			"ApproximateFirstReceiveTimestamp": "1656027806860"
+		},
+		"messageAttributes":
+		{},
+		"md5OfBody": "dewd4de3de3e",
+		"eventSource": "aws:sqs",
+		"eventSourceARN": "arn:aws:sqs:ap-southeast-2:123455:some-project",
+		"awsRegion": "ap-southeast-2"
+	}]
+}
+```
+
+> If the SQS queue is the target of an SNS subscription, the `Records[].body` is a stringified version of the `Records[].Sns` value described in the next section [SNS event source mapping payload](#sns-event-source-mapping-payload).
+
+### SNS event source mapping payload
+
+```js
+{
+	"Records": [
+	{
+		"EventSource": "aws:sns....",
+		"EventVersion": "1.0",
+		"EventSubscriptionArn": "arn:....",
+		"Sns": {
+			"Type": "Notification",
+			"MessageId": "cebc16d5-590c-536b-990a-4dfba5d2698f",
+			"TopicArn": "arn:aws:sns:ap-southeast-2:12342:some-project-prod",
+			"Message": "----some message----rn",
+			"Timestamp": "2022-06-23T23:43:26.685Z",
+			"SignatureVersion": "1",
+			"Signature": "12345",
+			"SigningCertURL": "https://sns.ap-southeast-2.amazonaws.com/SimpleNotificationService-acd.pem",
+			"UnsubscribeURL": "https://sns.ap-southeast-2.amazonaws.com/?Action=Unsubscribe&SubscriptionArn=arn:aws:sns..."
+		}
+	}]
+}
+```
 
 # References
 
