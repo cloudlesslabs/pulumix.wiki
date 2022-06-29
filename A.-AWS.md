@@ -140,6 +140,75 @@ Related topic:
 ## API Gateway
 ### API Gateway - Basis usage
 
+```js
+const { aws: { apiGateway, Lambda, sns } } = require('@cloudlessopenlabs/pulumix')
+
+// Creates a lambda 
+const lambda = new Lambda({
+	// ...
+})
+
+// Creates SNS topic
+const topic = new sns.Topic({
+	// ...
+})
+
+const restApi = new apiGateway.RestApi({
+	name: 'my-web-api',
+	resources: {
+		// Creates a path that sends data to a Lambda
+		dogs: {
+			list: { 
+				GET: { // GET /dogs/list
+					queryStrings: {
+						apikey: true // requires that an 'apikey' query string is passed.
+					},
+					headers: {
+						'x-hello': true // requires that an 'x-hello' header is passed.
+					},
+					lambda_proxy: {
+						lambda
+					}
+				}
+			}
+		},
+		// Creates a path that sends data to an SNS topic
+		ingest: {
+			POST: { // POST /ingest
+				contentTypes: ['multipart/form-data', 'text/plain'], // supported content-types. Requests that do not use one of these return 415. Default value: 'application/json'
+				sns: {
+					topic
+				}
+			}
+		}
+	},
+	stages: [{
+		name: 'v1',
+		snapshot: {
+			version: '0.0.8',
+			description: 'Reset the integration passthrough behavior'
+		},
+		cloudwatch: {
+			level: 'INFO',					
+			metrics: false,					
+			fullRequestResponse: true,		
+			logsRetentionInDays:14
+		}
+	}],
+	domains: [{
+		name: 'example.com', // custom domain you own.
+		stages: [{
+			name: 'v1',
+			path: 'v1'
+		}]
+	}],
+	tags: {
+		Project: 'hello'
+	},
+	protect: true
+})
+```
+
 ### API Gateway - Logging
 
 ```js
