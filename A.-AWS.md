@@ -4,7 +4,7 @@
 >	- [Use `dependsOn` as much as possible](#use-dependson-as-much-as-possible)
 > * [Modules](#modules)
 >	- [API Gateway](#api-gateway)
->		- [Basis usage](#api-gateway---basic-usage)
+>		- [Basis usage](#api-gateway---basis-usage)
 >		- [Logging](#api-gateway---logging)
 >		- [Custom domain](#api-gateway---custom-domain)
 >	- [AppSync](#appsync)
