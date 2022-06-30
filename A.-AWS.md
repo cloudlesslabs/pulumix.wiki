@@ -5,6 +5,8 @@
 > * [Modules](#modules)
 >	- [API Gateway](#api-gateway)
 >		- [Basis usage](#api-gateway---basis-usage)
+>		- [Payloads](#api-gateway---payloads)
+>			- [Proxied Lambda](#proxied-lambda)
 >		- [Logging](#api-gateway---logging)
 >		- [Custom domain](#api-gateway---custom-domain)
 >	- [AppSync](#appsync)
@@ -207,6 +209,37 @@ const restApi = new apiGateway.RestApi({
 	},
 	protect: true
 })
+```
+
+### API Gateway - Payloads
+#### Proxied Lambda
+
+```js
+{
+	"resource": "/new-contact",
+	"path": "/new-contact",
+	"httpMethod": "POST",
+	"headers":
+	{
+		// ...
+	},
+	"multiValueHeaders":
+	{
+		// ...
+	},
+	"queryStringParameters": {
+		// ... Query string values
+	},
+	"multiValueQueryStringParameters": null,
+	"pathParameters": null,
+	"stageVariables": null,
+	"requestContext":
+	{
+		// ... Contains Cognito data for example.
+	},
+	"body": "{\"hello\":\"world\"}", // Stringified version of the payload.
+	"isBase64Encoded": false
+}
 ```
 
 ### API Gateway - Logging
