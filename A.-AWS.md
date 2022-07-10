@@ -970,7 +970,7 @@ const userPool = new cognito.UserPool({
 		// certArn: 'example.com' // AWS Certificate Manager ARN for 'example.com'
 	},
 	username: {
-		use:['email'],
+		use:['email'], // Allowed values: 'email', 'phone'
 		// aliases: ['email', 'phone'], // Allowed: 'email', 'phone', 'preferred_username'. When set, those mutable values can be used as username on top of the unique immutable username.
 		// caseSensitive: true // Default true
 	},
@@ -2634,6 +2634,9 @@ const website = new Website({
 	name: 'my-unique-bucket-name',
 	website: { // When this property is set, the bucket is public. Otherwise, the bucket is private.
 		indexDocument: 'index.html'
+	},
+	tags: {
+		Project: 'my-project'
 	}
 })
 
@@ -2667,17 +2670,17 @@ Because this array is stored in Pulumi, we can use this reference object to dete
 The following example syncs the files stored under the `./app/public` folder and excludes all files under the `node_modules` folder.
 
 ```js
-const pulumi = require('@pulumi/pulumi')
-const { resolve, aws: { s3: { Website } } } = require('@cloudlessopenlabs/pulumix')
+const { getProject, getStack, aws: { s3: { Website } } } = require('@cloudlessopenlabs/pulumix')
 const { join } = require('path')
 
-const ENV = pulumi.getStack()
-const PROJ = pulumi.getProject()
-const PROJECT = `${PROJ}-${ENV}`
-const thisStack = new pulumi.StackReference(`${PROJ}/${ENV}`)
+const BACKEND = {} // { backend: 's3' }
+const { project:PROJ, createResourceName, stack:ENV } = getProject(BACKEND)
+const STACK_META = { org:'YourPulumiOrg', stack:ENV, ...BACKEND }
+
+const thisStack = getStack({ project:PROJ, ...STACK_META })
 	
 const website = new Website({
-	name: PROJECT,
+	name: createResourceName(),
 	website: { // When this property is set, the bucket is public. Otherwise, the bucket is private.
 		indexDocument: 'index.html',
 		content: {
@@ -2686,9 +2689,13 @@ const website = new Website({
 			existingContent: thisStack.getOutput('files'), // e.g., [{key: "favicon.png",hash: "5efd4dc4c28ef3548aec63ae88865ff9" },{ key: "global.css",hash: "8ff861b6a5b09e7d5fa681d8dd31262a" }]
 			// remove:true
 		}
+	},
+	tags: {
+		Project: 'my-project'
 	}
 })
 
+// module.exports = website
 module.exports = {
 	bucket: website.bucket,
 	files: website.files
@@ -2715,9 +2722,13 @@ const website = new Website({
 		cloudfront: {
 			invalidateOnUpdate: true
 		}
+	},
+	tags: {
+		Project: 'my-project'
 	}
 })
 
+// module.exports = website
 module.exports = {
 	bucket: website.bucket,
 	files: website.files,
