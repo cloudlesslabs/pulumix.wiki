@@ -35,6 +35,7 @@
 >		- [App client](#app-client)
 >		- [Identity pool](#identity-pool)
 >		- [Resource server](#resource-server)
+>		- [Policy to use the AWS SDK `CognitoIdentityServiceProvider` APIs](#policy-to-use-the-aws-sdk-cognitoidentityserviceprovider-apis)
 >		- [Examples](#cognito-examples)
 >			- [Configuring a direct signup without any user confirmation](#configuring-a-direct-signup-without-any-user-confirmation)
 >			- [Configuring signup with required email confirmation for account activation](#configuring-signup-with-required-email-confirmation-for-account-activation)
@@ -1349,6 +1350,50 @@ unwrap(app).apply(v => console.log(v))
 ### Identity pool
 
 ### Resource server
+
+### Policy to use the AWS SDK `CognitoIdentityServiceProvider` APIs
+
+Using the AWS SDK `CognitoIdentityServiceProvider` APIs is a typical use case when interacting programmatically with Cognito. For example, the code below adds a:
+
+```js
+const AWS = require('aws-sdk')
+
+const main = async () => {
+	const cognitoIdp = new AWS.CognitoIdentityServiceProvider()
+	await cognitoIdp.adminAddUserToGroup({
+		UserPoolId: '12345',
+		GroupName: 'admin',
+		Username: '32231-ded32-32e32s2-23e11'
+	}).promise()
+}
+```
+
+To run this sample, the environment (e.g., Lambda) must use a policy that allows the `adminAddUserToGroup` action. In the case of a Lambda, this would be similar to:
+
+```js
+const pulumi = require('@pulumi/pulumi')
+const { aws: { Lambda, cognito } } = require('@cloudlessopenlabs/pulumix')
+
+const postConfirmation = new Lambda({...})
+
+const userPool = new cognito.UserPool({...})
+
+pulumi.output(userPool.arn).apply(userPoolArn => Lambda.attachPolicy(postConfirmation, {
+	name: `my-policy`,
+	path: '/',
+	description: `IAM policy to let the lambda access Cognito.`,
+	policy: JSON.stringify({
+		Version: '2012-10-17',
+		Statement: [{
+			Action: [
+				'cognito-idp:AdminAddUserToGroup'
+			],
+			Resource: userPoolArn,
+			Effect: 'Allow'
+		}]
+	})
+}))
+```
 
 ### Cognito examples
 #### Configuring a direct signup without any user confirmation
