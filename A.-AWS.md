@@ -2669,6 +2669,39 @@ const bucket = new aws.s3.Bucket(name, {
 })
 ```
 
+To grant public access to files stored in S3:
+
+```js
+const aws = require('@pulumi/aws')
+
+const name = 'my-universally-unique-name' // S3 Bucket name must be universally unique.
+
+// S3 bucket doc: https://www.pulumi.com/docs/reference/pkg/aws/s3/bucket/
+const bucket = new aws.s3.Bucket(name, {
+	bucket: name,
+	acl: 'public-read', // Valid values: 'private' (default), 'public-read', 'public-read-write', 'aws-exec-read', 'authenticated-read', and 'log-delivery-write'.
+	versioning: { 
+		enabled:true 
+	},
+	policy: JSON.stringify({
+		Version: '2012-10-17',
+		Statement: [
+			{
+				Effect: 'Allow',
+				Principal: '*',
+				Action: 's3:GetObject',
+				Resource: `arn:aws:s3:::${name}/*`
+			}
+		]
+	}),
+	tags: {
+		Name: name
+	}
+})
+```
+
+> For example of S3 bucket policies, please refer to the annexes under the [Read/write access to S3 objects](#readwrite-access-to-s3-objects) section.
+
 ### Creating a public bucket for hosting a static website
 
 ```js
