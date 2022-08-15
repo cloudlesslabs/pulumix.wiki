@@ -2711,11 +2711,16 @@ const { aws:{ s3: { Website } } } = require('@cloudlessopenlabs/pulumix')
 const website = new Website({
 	name: 'my-unique-bucket-name',
 	website: { // When this property is set, the bucket is public. Otherwise, the bucket is private.
-		indexDocument: 'index.html'
+		indexDocument: 'index.html',
+		// cors: {...}, // Full doc at https://www.pulumi.com/docs/reference/pkg/aws/s3/bucket/#using-cors	
+		// routingRules: [{ ... }], // Full doc at https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/aws-properties-s3-websiteconfiguration-routingrules.html
 	},
 	tags: {
 		Project: 'my-project'
-	}
+	},
+	// versioning: true, // Default false,
+	// dependsOn: [x,y,z],
+	// protect: true, // Default false
 })
 
 pulumi.all([
@@ -2765,12 +2770,17 @@ const website = new Website({
 			dir:join(__dirname, './app/public'),
 			ignore: '**/node_modules/**',
 			existingContent: thisStack.getOutput('files'), // e.g., [{key: "favicon.png",hash: "5efd4dc4c28ef3548aec63ae88865ff9" },{ key: "global.css",hash: "8ff861b6a5b09e7d5fa681d8dd31262a" }]
-			// remove:true
+			// remove:true,
+			// cors: {...}, // Full doc at https://www.pulumi.com/docs/reference/pkg/aws/s3/bucket/#using-cors	
+			// routingRules: [{ ... }], // Full doc at https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/aws-properties-s3-websiteconfiguration-routingrules.html
 		}
 	},
 	tags: {
 		Project: 'my-project'
-	}
+	},
+	// versioning: true, // Default false,
+	// dependsOn: [x,y,z],
+	// protect: true, // Default false
 })
 
 // module.exports = website
@@ -2795,7 +2805,9 @@ const website = new Website({
 			dir:join(__dirname, './app/public'),
 			ignore: '**/node_modules/**',
 			existingContent: thisStack.getOutput('files'), // e.g., [{key: "favicon.png",hash: "5efd4dc4c28ef3548aec63ae88865ff9" },{ key: "global.css",hash: "8ff861b6a5b09e7d5fa681d8dd31262a" }]
-			// remove:true
+			// remove:true,
+			// cors: {...}, // Full doc at https://www.pulumi.com/docs/reference/pkg/aws/s3/bucket/#using-cors	
+			// routingRules: [{ ... }], // Full doc at https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/aws-properties-s3-websiteconfiguration-routingrules.html
 		},
 		cloudfront: {
 			invalidateOnUpdate: true
@@ -2803,7 +2815,10 @@ const website = new Website({
 	},
 	tags: {
 		Project: 'my-project'
-	}
+	},
+	// versioning: true, // Default false,
+	// dependsOn: [x,y,z],
+	// protect: true, // Default false
 })
 
 // module.exports = website
@@ -2813,6 +2828,8 @@ module.exports = {
 	cloudfront: website.cloudfront
 }
 ```
+
+The link to the CloudFront domain is located under `cloudfront.domainName`
 
 ## Secret
 ### Getting stored secrets
