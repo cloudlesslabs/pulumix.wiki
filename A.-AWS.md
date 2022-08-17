@@ -2810,7 +2810,11 @@ const website = new Website({
 			// routingRules: [{ ... }], // Full doc at https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/aws-properties-s3-websiteconfiguration-routingrules.html
 		},
 		cloudfront: {
-			invalidateOnUpdate: true
+			invalidateOnUpdate: true,
+			// allowedMethods: ['GET'], // Default ['GET', 'HEAD', 'OPTIONS']
+			// customDomains: ['example.com', 'www.example.com'],
+			// acmCertificateArn: 'arn:...', // ARN of the ACM certificate for the domains defined in 'customDomains'. REQUIRED if 'customDomains' is defined.
+			// sslSupportMethod: 'vip'		// Valid values: 'sni-only' (default), 'static-ip' or 'vip'. WARNING: 'vip' incurs extra costs.
 		}
 	},
 	tags: {

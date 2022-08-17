@@ -4,6 +4,7 @@
 > * [Common Pulumi code snippets](#common-pulumi-code-snippets)
 >	- [Cross referencing stacks](#cross-referencing-stacks)
 >	- [Project config](#project-config)
+>	- [Configuring a resource in a different region or with a different provider](#configuring-a-resource-in-a-different-region-or-with-a-different-provider)
 > * [NPM `package.json` scripts](#npm-packagejson-scripts)
 >	- [Core scripts](#core-scripts)
 >	- [AWS scripts](#aws-scripts)
@@ -62,6 +63,26 @@ const PROJ = pulumi.getProject()
 const PROJECT = `${PROJ}-${ENV}`
 const REGION = aws.config.region
 const ACCOUNT_ID = aws.config.allowedAccountIds[0]
+```
+
+## Configuring a resource in a different region or with a different provider
+
+All Pulumi resources support the optional `provider` property:
+
+```js
+const cert = new aws.acm.Certificate(certName, {
+	name: certName,
+	domainName: domainConfig.name,
+	validationMethod: domainConfig.validationMethod || 'DNS',
+	tags: {
+		...tags,
+		Name: certName
+	}
+}, {
+	protect,
+	dependsOn: [...this.stages],
+	provider: new aws.Provider('temp-provider', { region: 'us-east-1' })
+})
 ```
 
 # NPM `package.json` scripts
