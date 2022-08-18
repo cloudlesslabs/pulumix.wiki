@@ -117,6 +117,7 @@
 >	- [Lambda event source payload examples](#lambda-event-source-payload-examples)
 >		- [SQS event source mapping payload](#sqs-event-source-mapping-payload)
 >		- [SNS event source mapping payload](#sns-event-source-mapping-payload)
+>	- [Configuring AWS Route 53 for CloudFront custom domain](#configuring-aws-route-53-for-cloudfront-custom-domain)
 > * [References](#references)
 
 # General remarks
@@ -2973,6 +2974,7 @@ const website = new Website({
 > __IMPORTANT:__ 
 > - The automatic ACM's SSL certificate provisionning uses the 'DNS' challenge. The details of that challenge are located under `website.acmCert.domainValidationOptions[0]`.
 > - Once the SSL certificate is create, it __MUST__ be validated. You can manually get the DNS challenge details by browsing to ACM. If the custom domain's DNS is managed by AWS Route 53 in the same AWS account than ACM, then it is possible to automatically validate the DNS challenge by uncommenting the `validateChallenge` and `domainZoneId` (zone ID of the custom domain in AWS Route 53) property in the code above.
+> - Don't forget to configure your custom domain's DNS records to resolve the custom domain to the CloudFront distribution. To know more about this, please refer to the [Configuring AWS Route 53 for CloudFront custom domain](#configuring-aws-route-53-for-cloudfront-custom-domain) annex (the CloudFront distribution value is located under `website.cloudfront.domainName`). If you've set the `validateChallenge` to true and if the custom domain's DNS is managed by AWS Route 53 in the same AWS account than ACM, then this is all done automatically.
 
 ## Secret
 ### Getting stored secrets
@@ -3678,6 +3680,14 @@ The easiest way to configure the IAM roles an make sure that all EC2 instances w
 	}]
 }
 ```
+
+## Configuring AWS Route 53 for CloudFront custom domain
+
+Add a new Alias record in Route 53:
+- Browse to Route 53 and select your Hosted Zone.
+- Create a new `A` record to your custom domain and tick the `Alias` switch. This will reveal a new menu to select a AWS service.
+- Select `Alias to CloudFront distribition`.
+- Enter your CloudFront distribution domain name, If you've used the `S3.Website` API, this value is located under the `website.cloudfront.domainName` property.
 
 # References
 
