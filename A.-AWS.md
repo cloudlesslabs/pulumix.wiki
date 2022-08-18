@@ -2919,9 +2919,7 @@ const website = new Website({
 		cloudfront: {
 			invalidateOnUpdate: true,
 			customDomains: ['example.com', 'www.example.com'],
-			acm: { 
-				arn: 'arn:...' // ACM's SSL cert's ARN for 'example.com', 'www.example.com'
-			}
+			acmCertificateArn: 'arn:...' // ACM's SSL cert's ARN for 'example.com', 'www.example.com'
 		}
 	},
 	tags: {
@@ -2955,10 +2953,17 @@ const website = new Website({
 		cloudfront: {
 			invalidateOnUpdate: true,
 			customDomains: ['example.com', 'www.example.com'],
-			acm: { 
-				arn: 'auto',
-				// validateChallenge: true,
-				// domainZoneId: 'Z3HENL7...***' // required if 'validateChallenge' is true
+			acmCertificateArn: 'auto',
+			dns: { // Optional. Used to automatically validate the SSL cert DNS challenge and configure the custom domain's DNS.
+				domainZoneId: 'Z3HENL7...***' // required
+				validateChallenge: true,
+				records: [{ // Optional. Used to configure the custom domain's DNS. IMPORTANT. The order matters!!!
+					name: 'example.com' // Not specifying the 'type' and 'value' default to an Alias record on the CloudFront distribution.
+				}, {
+					name: 'www.example.com',
+					type: 'CNAME',
+					value: 'example.com' // Also accepts array of strings.
+				}]
 			}
 		}
 	},
