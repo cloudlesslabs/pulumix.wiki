@@ -67,11 +67,13 @@
 >		- [Lambda in private subnets](#lambda-in-private-subnets)
 >	- [Policy](#aws-policy)
 >	- [Role](#aws-role)
+>	- [Route 53](#route-53)
 >	- [S3](#s3)
 >		- [Creating a bucket](#creating-a-bucket)
 >		- [Creating a public bucket for hosting a static website](#creating-a-public-bucket-for-hosting-a-static-website)
 >		- [Synching local files with a bucket](#synching-local-files-with-a-bucket)
 >		- [Adding a cloudfront distribution and enabling automatic files invalidation when content changes](#adding-a-cloudfront-distribution-and-enabling-automatic-files-invalidation-when-content-changes)
+>		- [Configuring custom domains on CloudFront](#configuring-custom-domains-on-cloudfront)
 >	- [Secret](#secret)
 >		- [Getting stored secrets](#getting-stored-secrets)
 >	- [Security Group](#security-group)
@@ -2643,6 +2645,67 @@ const lambdaRolePolicyAttachment = new aws.iam.RolePolicyAttachment(`attached-po
 })
 ```
 
+## Route 53
+
+```js
+const pulumi = require('@pulumi/pulumi')
+const aws = require('@pulumi/aws')
+const { getProject } = require('@cloudlessopenlabs/pulumix')
+const config = new pulumi.Config()
+const domains = config.requireObject('domains')
+const zoneId = config.require('zoneId')
+
+const BACKEND = {} //{ backend: 's3' }
+const { project:PROJ, createResourceName, stack:ENV } = getProject(BACKEND)
+const STACK_META = { org:'', stack:ENV, ...BACKEND }
+const PROTECT = false
+
+const tags = {
+	Project: PROJ,
+	Env: ENV
+}
+
+// Creates a new SSL cert using AWS ACM. Doc: https://www.pulumi.com/registry/packages/aws/api-docs/acm/certificate/
+const certName = createResourceName('cert')
+const cert = new aws.acm.Certificate(certName, {
+	name: certName,
+	domainName: domains[0],
+	subjectAlternativeNames: domains.slice(1),
+	tags: {
+		...tags,
+		Name: certName
+	},
+	validationMethod: 'DNS'
+}, {
+	protect: PROTECT,
+	// If this cert is aimed at configuring a custom domain on CloudFront, then
+	// it must be provisionned in 'us-east-1'.
+	provider: new aws.Provider('temp-provider', { region: 'us-east-1' }) 
+})
+
+// Solves DNS challenge (WARNING: Only works if the DNS is also maintain in Route 53 in the same AWS account.)
+// Doc: https://www.pulumi.com/registry/packages/aws/api-docs/route53/record/
+const challengeName = createResourceName('dns-chal')
+const dnsChallengedRecord = new aws.route53.Record(challengeName, {
+	zoneId: zoneId,
+	name: cert.domainValidationOptions[0].resourceRecordName,
+	type: cert.domainValidationOptions[0].resourceRecordType,
+	ttl: 300,
+	records: [cert.domainValidationOptions[0].resourceRecordValue],
+	tags: {
+		...tags,
+		Name: challengeName
+	}
+},{
+	protect: PROTECT
+})
+
+module.exports = {
+	cert,
+	dnsChallengedRecord
+}
+```
+
 ## S3
 
 > For example of S3 bucket policies, please refer to the annexes under the [Read/write access to S3 objects](#readwrite-access-to-s3-objects) section.
@@ -2813,7 +2876,7 @@ const website = new Website({
 			invalidateOnUpdate: true,
 			// allowedMethods: ['GET'], // Default ['GET', 'HEAD', 'OPTIONS']
 			// customDomains: ['example.com', 'www.example.com'],
-			// acmCertificateArn: 'arn:...', // ARN of the ACM certificate for the domains defined in 'customDomains'. REQUIRED if 'customDomains' is defined.
+			// acm: { arn: 'arn:...' }, // ARN of the ACM certificate for the domains defined in 'customDomains'. REQUIRED if 'customDomains' is defined.
 			// sslSupportMethod: 'vip'		// Valid values: 'sni-only' (default), 'static-ip' or 'vip'. WARNING: 'vip' incurs extra costs.
 		}
 	},
@@ -2834,6 +2897,82 @@ module.exports = {
 ```
 
 The link to the CloudFront domain is located under `cloudfront.domainName`
+
+### Configuring custom domains on CloudFront
+
+If you already have an ACM's SSL certificate's ARN, you can use the code below. Otherwise, the `Website` object also supports an automatic ACM SSL certificate creation feature as detailed in the second code snippet:
+
+```js
+const website = new Website({
+	name: PROJECT,
+	website: { // When this property is set, the bucket is public. Otherwise, the bucket is private.
+		indexDocument: 'index.html',
+		content: {
+			dir:join(__dirname, './app/public'),
+			ignore: '**/node_modules/**',
+			existingContent: thisStack.getOutput('files'), // e.g., [{key: "favicon.png",hash: "5efd4dc4c28ef3548aec63ae88865ff9" },{ key: "global.css",hash: "8ff861b6a5b09e7d5fa681d8dd31262a" }]
+			// remove:true,
+			// cors: {...}, // Full doc at https://www.pulumi.com/docs/reference/pkg/aws/s3/bucket/#using-cors	
+			// routingRules: [{ ... }], // Full doc at https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/aws-properties-s3-websiteconfiguration-routingrules.html
+		},
+		cloudfront: {
+			invalidateOnUpdate: true,
+			customDomains: ['example.com', 'www.example.com'],
+			acm: { 
+				arn: 'arn:...' // ACM's SSL cert's ARN for 'example.com', 'www.example.com'
+			}
+		}
+	},
+	tags: {
+		Project: 'my-project'
+	},
+	// versioning: true, // Default false,
+	// dependsOn: [x,y,z],
+	// protect: true, // Default false
+})
+```
+
+> __WARNING:__ The ACM SSL certificate must be hosted as follow:
+> - Same AWS Account as the CloudFront distribution.
+> - 'us-east-1' region (this is a CloudFront requirement)
+
+The automatic ACM's SSL certificate provisionning code snippet looks like this:
+
+```js
+const website = new Website({
+	name: PROJECT,
+	website: { // When this property is set, the bucket is public. Otherwise, the bucket is private.
+		indexDocument: 'index.html',
+		content: {
+			dir:join(__dirname, './app/public'),
+			ignore: '**/node_modules/**',
+			existingContent: thisStack.getOutput('files'), // e.g., [{key: "favicon.png",hash: "5efd4dc4c28ef3548aec63ae88865ff9" },{ key: "global.css",hash: "8ff861b6a5b09e7d5fa681d8dd31262a" }]
+			// remove:true,
+			// cors: {...}, // Full doc at https://www.pulumi.com/docs/reference/pkg/aws/s3/bucket/#using-cors	
+			// routingRules: [{ ... }], // Full doc at https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/aws-properties-s3-websiteconfiguration-routingrules.html
+		},
+		cloudfront: {
+			invalidateOnUpdate: true,
+			customDomains: ['example.com', 'www.example.com'],
+			acm: { 
+				arn: 'auto',
+				// validateChallenge: true,
+				// domainZoneId: 'Z3HENL7...***' // required if 'validateChallenge' is true
+			}
+		}
+	},
+	tags: {
+		Project: 'my-project'
+	},
+	// versioning: true, // Default false,
+	// dependsOn: [x,y,z],
+	// protect: true, // Default false
+})
+```
+
+> __IMPORTANT:__ 
+> - The automatic ACM's SSL certificate provisionning uses the 'DNS' challenge. The details of that challenge are located under `website.acmCert.domainValidationOptions[0]`.
+> - Once the SSL certificate is create, it __MUST__ be validated. You can manually get the DNS challenge details by browsing to ACM. If the custom domain's DNS is managed by AWS Route 53 in the same AWS account than ACM, then it is possible to automatically validate the DNS challenge by uncommenting the `validateChallenge` and `domainZoneId` (zone ID of the custom domain in AWS Route 53) property in the code above.
 
 ## Secret
 ### Getting stored secrets
