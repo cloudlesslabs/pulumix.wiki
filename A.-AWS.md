@@ -74,6 +74,8 @@
 >		- [Synching local files with a bucket](#synching-local-files-with-a-bucket)
 >		- [Adding a cloudfront distribution and enabling automatic files invalidation when content changes](#adding-a-cloudfront-distribution-and-enabling-automatic-files-invalidation-when-content-changes)
 >		- [Configuring custom domains on CloudFront](#configuring-custom-domains-on-cloudfront)
+>		- [Redirection and routing rules](#redirection-and-routing-rules)
+>		- [Dealing with 404 for SPA or PWA](#dealing-with-404-for-spa-or-pwa)
 >	- [Secret](#secret)
 >		- [Getting stored secrets](#getting-stored-secrets)
 >	- [Security Group](#security-group)
@@ -2776,6 +2778,7 @@ const website = new Website({
 	name: 'my-unique-bucket-name',
 	website: { // When this property is set, the bucket is public. Otherwise, the bucket is private.
 		indexDocument: 'index.html',
+		// errorDocument: 'error.html',
 		// cors: {...}, // Full doc at https://www.pulumi.com/docs/reference/pkg/aws/s3/bucket/#using-cors	
 		// routingRules: [{ ... }], // Full doc at https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/aws-properties-s3-websiteconfiguration-routingrules.html
 	},
@@ -2830,14 +2833,15 @@ const website = new Website({
 	name: createResourceName(),
 	website: { // When this property is set, the bucket is public. Otherwise, the bucket is private.
 		indexDocument: 'index.html',
+		// errorDocument: 'error.html',
 		content: {
 			dir:join(__dirname, './app/public'),
 			ignore: '**/node_modules/**',
 			existingContent: thisStack.getOutput('files'), // e.g., [{key: "favicon.png",hash: "5efd4dc4c28ef3548aec63ae88865ff9" },{ key: "global.css",hash: "8ff861b6a5b09e7d5fa681d8dd31262a" }]
 			// remove:true,
 			// cors: {...}, // Full doc at https://www.pulumi.com/docs/reference/pkg/aws/s3/bucket/#using-cors	
-			// routingRules: [{ ... }], // Full doc at https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/aws-properties-s3-websiteconfiguration-routingrules.html
-		}
+		},
+		// routingRules: [{ ... }], // Full doc at https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/aws-properties-s3-websiteconfiguration-routingrules.html
 	},
 	tags: {
 		Project: 'my-project'
@@ -2865,14 +2869,15 @@ const website = new Website({
 	name: PROJECT,
 	website: { // When this property is set, the bucket is public. Otherwise, the bucket is private.
 		indexDocument: 'index.html',
+		// errorDocument: 'error.html',
 		content: {
 			dir:join(__dirname, './app/public'),
 			ignore: '**/node_modules/**',
 			existingContent: thisStack.getOutput('files'), // e.g., [{key: "favicon.png",hash: "5efd4dc4c28ef3548aec63ae88865ff9" },{ key: "global.css",hash: "8ff861b6a5b09e7d5fa681d8dd31262a" }]
 			// remove:true,
 			// cors: {...}, // Full doc at https://www.pulumi.com/docs/reference/pkg/aws/s3/bucket/#using-cors	
-			// routingRules: [{ ... }], // Full doc at https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/aws-properties-s3-websiteconfiguration-routingrules.html
 		},
+		// routingRules: [{ ... }], // Full doc at https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/aws-properties-s3-websiteconfiguration-routingrules.html
 		cloudfront: {
 			invalidateOnUpdate: true,
 			// allowedMethods: ['GET'], // Default ['GET', 'HEAD', 'OPTIONS']
@@ -2908,14 +2913,15 @@ const website = new Website({
 	name: PROJECT,
 	website: { // When this property is set, the bucket is public. Otherwise, the bucket is private.
 		indexDocument: 'index.html',
+		// errorDocument: 'error.html',
 		content: {
 			dir:join(__dirname, './app/public'),
 			ignore: '**/node_modules/**',
 			existingContent: thisStack.getOutput('files'), // e.g., [{key: "favicon.png",hash: "5efd4dc4c28ef3548aec63ae88865ff9" },{ key: "global.css",hash: "8ff861b6a5b09e7d5fa681d8dd31262a" }]
 			// remove:true,
 			// cors: {...}, // Full doc at https://www.pulumi.com/docs/reference/pkg/aws/s3/bucket/#using-cors	
-			// routingRules: [{ ... }], // Full doc at https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/aws-properties-s3-websiteconfiguration-routingrules.html
 		},
+		// routingRules: [{ ... }], // Full doc at https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/aws-properties-s3-websiteconfiguration-routingrules.html
 		cloudfront: {
 			invalidateOnUpdate: true,
 			customDomains: ['example.com', 'www.example.com'],
@@ -2942,14 +2948,15 @@ const website = new Website({
 	name: PROJECT,
 	website: { // When this property is set, the bucket is public. Otherwise, the bucket is private.
 		indexDocument: 'index.html',
+		// errorDocument: 'error.html',
 		content: {
 			dir:join(__dirname, './app/public'),
 			ignore: '**/node_modules/**',
 			existingContent: thisStack.getOutput('files'), // e.g., [{key: "favicon.png",hash: "5efd4dc4c28ef3548aec63ae88865ff9" },{ key: "global.css",hash: "8ff861b6a5b09e7d5fa681d8dd31262a" }]
 			// remove:true,
 			// cors: {...}, // Full doc at https://www.pulumi.com/docs/reference/pkg/aws/s3/bucket/#using-cors	
-			// routingRules: [{ ... }], // Full doc at https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/aws-properties-s3-websiteconfiguration-routingrules.html
 		},
+		// routingRules: [{ ... }], // Full doc at https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/aws-properties-s3-websiteconfiguration-routingrules.html
 		cloudfront: {
 			invalidateOnUpdate: true,
 			customDomains: ['example.com', 'www.example.com'],
@@ -2980,6 +2987,83 @@ const website = new Website({
 > - The automatic ACM's SSL certificate provisionning uses the 'DNS' challenge. The details of that challenge are located under `website.acmCert.domainValidationOptions[0]`.
 > - Once the SSL certificate is create, it __MUST__ be validated. You can manually get the DNS challenge details by browsing to ACM. If the custom domain's DNS is managed by AWS Route 53 in the same AWS account than ACM, then it is possible to automatically validate the DNS challenge by uncommenting the `validateChallenge` and `domainZoneId` (zone ID of the custom domain in AWS Route 53) property in the code above.
 > - Don't forget to configure your custom domain's DNS records to resolve the custom domain to the CloudFront distribution. To know more about this, please refer to the [Configuring AWS Route 53 for CloudFront custom domain](#configuring-aws-route-53-for-cloudfront-custom-domain) annex (the CloudFront distribution value is located under `website.cloudfront.domainName`). If you've set the `validateChallenge` to true and if the custom domain's DNS is managed by AWS Route 53 in the same AWS account than ACM, then this is all done automatically.
+
+### Redirection and routing rules
+
+```js
+const website = new Website({
+	name: PROJECT,
+	website: { // When this property is set, the bucket is public. Otherwise, the bucket is private.
+		indexDocument: 'index.html',
+		// errorDocument: 'error.html',
+		content: {
+			dir:join(__dirname, './app/public'),
+			ignore: '**/node_modules/**',
+			existingContent: thisStack.getOutput('files'), // e.g., [{key: "favicon.png",hash: "5efd4dc4c28ef3548aec63ae88865ff9" },{ key: "global.css",hash: "8ff861b6a5b09e7d5fa681d8dd31262a" }]
+			// remove:true,
+			// cors: {...}, // Full doc at https://www.pulumi.com/docs/reference/pkg/aws/s3/bucket/#using-cors	
+		},
+		routingRules: [
+		// Rule to redirect any 404 to the root. The redirection
+		{
+			Condition: { // required
+				HttpErrorCodeReturnedEquals: '404',
+				// KeyPrefixEquals: 'login' // this is the path. WARNING: This is a strict equal. If you want to also cover 'login/' you need to add anothe rule. 
+			},
+			Redirect: {  // required
+				ReplaceKeyPrefixWith: '' // ,
+				// HostName: 'ec2-11-22-333-44.compute-1.amazonaws.com',	// Default is the same hostname as the origin
+				// HttpRedirectCode: "307",									// Default is 301
+				// Protocol: "https"										// Default is the same protocol as the origin
+			}
+		}], 
+		cloudfront: {
+			invalidateOnUpdate: true
+		}
+	},
+	tags: {
+		Project: 'my-project'
+	},
+	// versioning: true, // Default false,
+	// dependsOn: [x,y,z],
+	// protect: true, // Default false
+})
+```
+
+### Dealing with 404 for SPA or PWA
+
+SPAs (Single Page Applications) or PWAs (Progressive Web Applications) use dynamic routing. This means that the URL's path represents an application's state, but not necessarily a physical resource on a server (e.g., static page in an S3 bucket). By default, such application hosted on S3 and cached via CloudFront will expose a single object (most likely the index.html). This resource (e.g., index.html) contains Javascript that will update the URL history in accordance to its state changes (e.g., clicking on a button in the home page `/` opens the `/blog` page). Because this resource does not physically exist in the origin server, CloudFront returns a 404 error.
+
+The solution is to configure CloudFront to catch all 404 errors and return an S3 resource that exists (in our case the path to the index.html object) along with a 200 status. This can be done via the `Error pages` tab in the CloudFront console or the `customErrorResponses` option in CloudFormation/Terrafform/Pulumi IaC tool. The `Website` API exposes this setting as follow:
+
+```js
+const website = new Website({
+	name: PROJECT,
+	website: { // When this property is set, the bucket is public. Otherwise, the bucket is private.
+		indexDocument: 'index.html',
+		content: {
+			dir:join(__dirname, './app/build'),
+			ignore: '**/node_modules/**',
+			existingContent: thisStack.getOutput('files'), // e.g., [{key: "favicon.png",hash: "5efd4dc4c28ef3548aec63ae88865ff9" },{ key: "global.css",hash: "8ff861b6a5b09e7d5fa681d8dd31262a" }]
+			// remove:true
+		},
+		cloudfront: {
+			customDomains: domains,
+			acmCertificateArn: 'auto',
+			invalidateOnUpdate: true,
+			customErrorResponses: [{
+				errorCode:404,
+				ttl:300, 
+				responseCode: 200,
+				responsePagePath: '/' // Path to the index.html that physically exists in S3
+			}]
+		}
+	},
+	tags: {
+		Project: 'my-project'
+	}
+})
+```
 
 ## Secret
 ### Getting stored secrets
