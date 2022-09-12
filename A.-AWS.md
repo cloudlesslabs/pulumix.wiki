@@ -297,16 +297,39 @@ The following example:
  * Processes the GraphQL request.
  *
  * @param  {Object} event
- * @param  {Object} 	...rest		Depends on the the value of 'mappingTemplate.payload'
- * @param  {Object} 	.args			Arguments, e.g., { where: { id:1 , name:'jeans' }, limit:20 }
- * @param  {Object} 	.identity		Identity object. It depends on the authentication method. It will typically contain claims.
- * @param  {Object} 	.source		GraphQL response object from parent.
+ * @param  {Object}		.field									Allowed values: 'projects', 'create_project'
+ * @param  {Object}		.args			
+ * @param  {Object}		.identity
+ * @param  {String}			.sub
+ * @param  {String}			.username
+ * @param  {[String]}		.groups
+ * @param  {Object}			.claims
+ * @param  {String}				.iss
+ * @param  {Number}				.exp
+ * @param  {Number}				.iat
+ * @param  {Object}		.request
+ * @param  {Object}			.headers
+ * @param  {String}				.'x-forwarded-for'				e.g., '49.181.221.14, 130.176.212.45'
+ * @param  {String}				.origin							e.g., 'https://studio.apollographql.com'
+ * @param  {String}				.referer						e.g., 'https://studio.com...j-dev/explorer?variant=current'
+ * @param  {String}				.'user-agent'					e.g., 'Mozilla/5...cko) Chrome/96.0.4664.55 Safari/537.36'
+ * @param  {String}				.'cloudfront-is-mobile-viewer'	e.g., 'false'
+ * @param  {String}				.'cloudfront-is-smarttv-viewer'	e.g., 'false'
+ * @param  {String}				.'cloudfront-is-tablet-viewer'	e.g., 'false'
+ * @param  {String}				.'cloudfront-viewer-country'	e.g., 'AU'
+ * @param  {Object}		.info
+ * @param  {String}			.fieldName							e.g., 'projects'
+ * @param  {String}			.parentTypeName						e.g., 'Query'
+ * @param  {Object}			.variables
+ * @param  {String}		.selectionSetGraphQL					e.g., '{ count data { id name } }'
+ * @param  {[String]}	.selectionSetList						e.g., ['count', 'data', 'data/id', 'data/name']
+ * @param  {Object}		.source									Reserved property. GraphQL response object from a parent.
  * 
  * @return {Object}
  */
 exports.handler = async event => {
-	const { field, hello, ...rest } = event
-	const { source, args, identity } = rest
+	const { field, hello, ...rest } = event // 'field' and 'hello' are defined in the 'productResolver' in the code below.
+	const { source, args, identity, request, info, selectionSetGraphQL, selectionSetList } = rest
 	console.log('FIELD CONTROLLED VIA THE mappingTemplate.payload')
 	console.log({
 		field, 
@@ -317,7 +340,11 @@ exports.handler = async event => {
 	console.log({
 		source, // GraphQL response object from a parent.
 		args, // Arguments. In the example below { id:1, name:'jeans' }
-		identity // Identity object. It depends on the authentication method. It will typically contain claims.
+		identity, // Identity object. It depends on the authentication method. It will typically contain claims.
+		request, 
+		info, 
+		selectionSetGraphQL, 
+		selectionSetList
 	})	
 }
 ```
