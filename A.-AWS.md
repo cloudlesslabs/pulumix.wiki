@@ -110,6 +110,7 @@
 >		- [Read/write access to S3 objects](#readwrite-access-to-s3-objects)
 >		- [Read SSM Parameter Store](#read-ssm-parameter-store)
 >		- [Read Cloudwatch logs](#read-cloudwatch-logs)
+>		- [Publish to SNS](#publish-to-sns)
 >	- [Docker files examples](#docker-files-examples)
 >		- [`Dockerfile` example](#dockerfile-example)
 >		- [`.dockerignore` example](#dockerignore-example)
@@ -3631,6 +3632,28 @@ const cloudwatchLogGroupPolicy = new aws.iam.Policy(cloudwatchLogGroupPolicyName
 		}]
 	})
 })
+```
+
+### Publish to SNS
+
+```js
+// IAM: Allow lambda to publish to SNS
+const snsPolicyName = 'my-project-allow-sns-publish'
+const snsPolicy = pulumi.output(fanOutTopic.arn).apply(arn => new aws.iam.Policy(snsPolicyName, {
+	name: snsPolicyName,
+	description: 'Allow to publish message to SNS',
+	path: '/',
+	policy: JSON.stringify({
+		Version: '2012-10-17',
+		Statement: [{
+			Action: [
+				'sns:Publish'
+			],
+			Resource: [arn],
+			Effect: 'Allow'
+		}]
+	})
+}))
 ```
 
 ## Docker files examples](#docker-files-examples)
