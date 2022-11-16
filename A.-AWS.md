@@ -70,6 +70,9 @@
 >	- [Route 53](#route-53)
 >	- [S3](#s3)
 >		- [Creating a bucket](#creating-a-bucket)
+>		- [Configuring a bucket access policy](#configuring-a-bucket-access-policy)
+>			- [Granting public access](#granting-public-access)
+>			- [Cross account access](#cross-account-access)
 >		- [Creating a public bucket for hosting a static website](#creating-a-public-bucket-for-hosting-a-static-website)
 >		- [Synching local files with a bucket](#synching-local-files-with-a-bucket)
 >		- [Adding a cloudfront distribution and enabling automatic files invalidation when content changes](#adding-a-cloudfront-distribution-and-enabling-automatic-files-invalidation-when-content-changes)
@@ -2763,6 +2766,9 @@ const bucket = new aws.s3.Bucket(name, {
 })
 ```
 
+### Configuring a bucket access policy
+#### Granting public access 
+
 To grant public access to files stored in S3:
 
 ```js
@@ -2795,6 +2801,46 @@ const bucket = new aws.s3.Bucket(name, {
 ```
 
 > For example of S3 bucket policies, please refer to the annexes under the [Read/write access to S3 objects](#readwrite-access-to-s3-objects) section.
+
+#### Cross account access
+
+The following policy grants access to QuickSight hosted in a different AWS Account:
+
+```js
+const LOG_BUCKET = 'my-unique-bucket-name'
+const QUICKSIGHT_ACCOUNT = '1234567' // AWS Account ID where QuickSight is hosted.
+
+
+const logBucket = new aws.s3.Bucket(LOG_BUCKET, {
+	bucket: LOG_BUCKET,
+	policy: JSON.stringify({
+		Version: '2012-10-17',
+		Statement: [
+			{
+				Effect: 'Allow',
+				Principal: {
+					AWS: [
+						`arn:aws:iam::${QUICKSIGHT_ACCOUNT}:role/service-role/aws-quicksight-service-role-v0`,
+						`arn:aws:iam::${QUICKSIGHT_ACCOUNT}:root`
+					]
+				},
+				Action: [
+					's3:ListBucket',
+					's3:GetObject',
+					's3:GetObjectVersion'
+				],
+				Resource: [
+					`arn:aws:s3:::${LOG_BUCKET}`,
+					`arn:aws:s3:::${LOG_BUCKET}/*`
+				]
+			}
+		]
+	}),
+	tags: {
+		Name: LOG_BUCKET
+	}
+})
+```
 
 ### Creating a public bucket for hosting a static website
 
