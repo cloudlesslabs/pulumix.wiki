@@ -32,6 +32,7 @@
 >			- [Triggers](#triggers)
 >				- [Pre-signup Lambda](#pre-signup-lambda)
 >				- [Post confirmation Lambda](#post-confirmation-lambda)
+>				- [Custom message Lambda](#custom-message-lambda)
 >		- [App client](#app-client)
 >		- [Identity pool](#identity-pool)
 >		- [Resource server](#resource-server)
@@ -999,6 +1000,7 @@ const PROJECT = `${PROJ}-${ENV}`
 
 const preSignup = createSomePreSignUpLamda()
 const postConfirm = createSomePostConfirmLamda()
+const customMessage = createSomeCustomMessageLamda()
 
 const userPool = new cognito.UserPool({
 	name: PROJECT, 
@@ -1054,6 +1056,10 @@ const userPool = new cognito.UserPool({
 		postConfirmation: { 
 			name: postConfirm.name,
 			arn: postConfirm.arn
+		},
+		customMessage: {
+			name: customMessage.name,
+			arn: customMessage.arn
 		}
 	},
 	passwordPolicy: {
@@ -1230,6 +1236,20 @@ unwrap(userPool).apply(v => console.log(v))
 #### Triggers
 ##### Pre-signup Lambda
 
+```js
+const userPool = new cognito.UserPool({
+	//... more config
+	hooks: {
+		preSignUp: { 
+			name: preSignup.name,
+			arn: preSignup.arn
+		}
+		//... more config
+	}
+	//... more config
+})
+```
+
 The pre-signup lambda is triggered when a new user signs up, just after the user is successfully added to the pool. If this trigger fails, the entire operation is aborted and rolled back. This trigger is typically used to synchronize the Cognito user details with your own backend (e.g., `user` tables on your own database).
 
 The payload received by this lambda is similar to this:
@@ -1265,6 +1285,20 @@ The payload received by this lambda is similar to this:
 
 ##### Post confirmation Lambda
 
+```js
+const userPool = new cognito.UserPool({
+	//... more config
+	hooks: {
+		postConfirmation: { 
+			name: postConfirm.name,
+			arn: postConfirm.arn
+		}
+		//... more config
+	}
+	//... more config
+})
+```
+
 The post-confirmation lambda is triggered when the user is confirmed. This can happen automatically during the signup process or manually when a user has to confirm their details (e.g., email, phone number). This trigger is typically used to add the user to a pre-configured Cognito User Group. 
 
 The payload received by this lambda is similar to this:
@@ -1296,6 +1330,82 @@ The payload received by this lambda is similar to this:
 	{}
 }
 ```
+
+##### Custom message Lambda
+
+```js
+const userPool = new cognito.UserPool({
+	//... more config
+	hooks: {
+		customMessage: {
+			name: customMessage.name,
+			arn: customMessage.arn
+		}
+		//... more config
+	}
+	//... more config
+})
+```
+
+This Lambda allows to send custom messages in response to Cognito events. The event intercepted by this lambda is similar to this:
+
+```js
+{
+	"version": "1",
+	"region": "ap-southeast-2",
+	"userPoolId": "ap-southeast-xxxxxx",
+	"userName": "xxxxxxxxxxx",
+	"callerContext":
+	{
+		"awsSdkVersion": "aws-sdk-unknown-unknown",
+		"clientId": "xxxxxxxx"
+	},
+	"triggerSource": "CustomMessage_SignUp",
+	"request":
+	{
+		"userAttributes":
+		{
+			"sub": "xxxxxxxxx",
+			"cognito:email_alias": "you@example.com",
+			"email_verified": "false",
+			"cognito:user_status": "UNCONFIRMED",
+			"email": "you@example.com"
+		},
+		"codeParameter": "{####}",
+		"linkParameter": "{##Click Here##}",
+		"usernameParameter": null
+	},
+	"response":
+	{
+		"smsMessage": null,
+		"emailMessage": null,
+		"emailSubject": null
+	}
+}
+```
+
+Where `triggerSource` is used to determine which the event type:
+- `CustomMessage_SignUp`: To send the confirmation code post sign-up.
+- `CustomMessage_AdminCreateUser`: To send the temporary password to a new user.
+- `CustomMessage_ResendCode`: To resend the confirmation code to an existing user.
+- `CustomMessage_ForgotPassword`: To send the confirmation code for Forgot Password request.
+- `CustomMessage_UpdateUserAttribute`: When a user's email or phone number is changed, this trigger sends a verification code automatically to the user. Cannot be used for other attributes.
+- `CustomMessage_VerifyUserAttribute`: This trigger sends a verification code to the user when they manually request it for a new email or phone number.
+- `CustomMessage_Authentication`: To send MFA code during authentication.
+
+```js
+exports.handler = async event => {
+	event = event || {}
+	logger.log({ level:'INFO', message:'Cognito event received', code:'00003002000', data: event })
+
+	event.response.emailSubject = "Welcome to the service"
+	event.response.emailMessage = 'Test test 1234 hello ' + event.request.codeParameter
+
+	return event
+}
+```
+
+> __IMPORTANT:__ `emailMessage` or `smsMessage` MUST CONTAIN THE CODE OR LINK when the message is a verification message. If they don't, Cognito treats them as invalid and falls back on the default message.
 
 ### App client
 
