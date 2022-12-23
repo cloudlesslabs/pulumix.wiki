@@ -3324,6 +3324,8 @@ module.exports = {
 }
 ```
 
+To learn how to configure policies to grant access to an SNS topic, please refer to [Publish to SNS](#publish-to-sns) section under the [Annexes](#annexes).
+
 ### SNS subscriptions
 #### Lambda subscription
 
