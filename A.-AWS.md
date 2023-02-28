@@ -102,6 +102,7 @@
 >	- [VPC](#vpc)
 > * [Troubleshooting](#troubleshooting)
 >	- [API Gateway - `No integration defined for method`](#api-gateway---no-integration-defined-for-method)
+>	- [Lambda - `RangeError: Array buffer allocation failed`](#lambda---rangeerror-array-buffer-allocation-failed)
 >	- [SQS - Dead-letter queue - `waiting for SQS Queue ... attributes to create: timeout while waiting for state to become 'equal' (last state: 'notequal', timeout: 2m0s)`](#sqs---dead-letter-queue---waiting-for-sqs-queue--attributes-to-create-timeout-while-waiting-for-state-to-become-equal-last-state-notequal-timeout-2m0s)
 > * [FAQ](#faq)
 >	- [How to create DB credentials in AWS Secret Manager?](#how-to-create-db-credentials-in-aws-secret-manager)
@@ -3634,6 +3635,10 @@ The last thing to be aware of is that the private subnets will also provision 3 
 This can happen when an update to an API Gateway's integration caused a delete and replace of that integration. If a stage and existing snapshots (aka deployments) already existed, those snapshot will fail with this error message because thay assume the integration to exist. 
 
 To fix this error, refresh the stack so that the deleted integration is synched with the stack and Pulumi figures out that it has to reprovisions that integration before updating the snapshot.
+
+## Lambda - `RangeError: Array buffer allocation failed`
+
+This is usually due to insufficient memory on the Lambda. Try increasing it.
 
 ## SQS - Dead-letter queue - `waiting for SQS Queue ... attributes to create: timeout while waiting for state to become 'equal' (last state: 'notequal', timeout: 2m0s)`
 
