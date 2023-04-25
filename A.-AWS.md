@@ -48,7 +48,7 @@
 >	- [Lambda](#lambda)
 >		- [A few words about AWS Lambda](#a-few-words-about-aws-lambda)
 >			- [AWS Lambda key design principles](#aws-lambda-key-design-principles)
->			- [ARM architecture recommended](#arm-architecture-recommended)
+>			- [ARM architecture](#arm-architecture)
 >			- [Use Security Group resources rather than IDs when configuring Lambda in a VPC](#use-security-group-resources-rather-than-ids-when-configuring-lambda-in-a-vpc)
 >		- [API Gateway with explicit Lambda handlers](#api-gateway-with-explicit-lambda-handlers)
 >		- [Basic Lambda with an API Gateway](#basic-lambda-with-an-api-gateway)
@@ -1970,9 +1970,9 @@ module.exports = main()
 
 It is important to know the key design principles behind AWS Lambdas before using them. Please refer to this document for a quick refresher course: https://gist.github.com/nicolasdao/e72beb55f3550351e777a4a52d18f0be#a-few-words-about-aws-lambda
 
-#### ARM architecture recommended
+#### ARM architecture
 
-As of 29 of September 2021, [ARM-based lambdas are powered by the AWS Graviton2 processor](https://aws.amazon.com/blogs/aws/aws-lambda-functions-powered-by-aws-graviton2-processor-run-your-functions-on-arm-and-get-up-to-34-better-price-performance/). This results in a significantly better of performance/price ratio. 
+As of 29 of September 2021, [ARM-based lambdas are powered by the AWS Graviton2 processor](https://aws.amazon.com/blogs/aws/aws-lambda-functions-powered-by-aws-graviton2-processor-run-your-functions-on-arm-and-get-up-to-34-better-price-performance/). This results in a significantly better performance/price ratio. 
 
 This is why `@cloudlessopenlabs/pulumix` uses the `arm64` architecture as default rather than `x86_64` (which is the normal AWS SDK and Pulumi default). This configuration can be changed via the `architecture` property:
 
