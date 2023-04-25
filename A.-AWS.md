@@ -3819,8 +3819,8 @@ const snsPolicy = pulumi.output(fanOutTopic.arn).apply(arn => new aws.iam.Policy
 }))
 ```
 
-## Docker files examples](#docker-files-examples)
-### `Dockerfile` example](#dockerfile-example)
+## Docker files examples
+### `Dockerfile` example
 
 This example shows how you would setup two environment variables as well as setup the GitHub auth token to install private NPM packages hosted on GitHub:
 
