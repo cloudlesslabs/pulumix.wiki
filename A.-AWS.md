@@ -2438,16 +2438,14 @@ __WARNING__: You must make sure that the Docker image is compatible with the Lam
 	> More details about these commands below (2).
 2. Create your `index.js`:
 ```js
-const pulumi = require('@pulumi/pulumi')
 const { resolve } = require('path')
-const { aws:{ Lambda } } = require('@cloudlessopenlabs/pulumix')
+const { getProject, aws:{ Lambda } } = require('@cloudlessopenlabs/pulumix')
 
-const ENV = pulumi.getStack()
-const PROJ = pulumi.getProject()
-const PROJECT = `${PROJ}-${ENV}`
+const BACKEND = {} //{ backend: 's3' }
+const { createResourceName } = getProject(BACKEND)
 
 const lambda = new Lambda({
-	name: PROJECT,
+	name: createResourceName(),
 	fn: {
 		dir: resolve('./app'),
 		type: 'image' // If './app' contains a 'Dockerfile', this prop is not needed. 'lambda' is able to automatically infer the type is an 'image'.
@@ -2455,6 +2453,10 @@ const lambda = new Lambda({
 	timeout:30, 
 	memorySize:128
 })
+
+module.exports = {
+	lambda
+}
 ```
 
 > (1) The [amazon/aws-lambda-nodejs:14.2021.09.29.20](https://hub.docker.com/r/amazon/aws-lambda-nodejs) docker image hosts a node web server listening on port 8080. The CMD expects a string or array following this naming convention: "<FILE NAME CONTAINING THE HANDLER>.<HANDLER NAME>".
@@ -3851,6 +3853,8 @@ COPY . ${FUNCTION_DIR}
 # Set the CMD to your handler (could also be done as a parameter override outside of the Dockerfile)
 CMD [ "index.handler" ]
 ```
+
+Where `index.handler` means `index.js` function `handler` (which must have been explicitly exported).
 
 ### `.dockerignore` example
 
