@@ -59,6 +59,8 @@
 >		- [Letting other AWS services to access a lambda](#letting-other-aws-services-to-access-a-lambda)
 >		- [Scheduling a lambda](#scheduling-a-lambda)
 >		- [SQS event source](#sqs-event-source)
+>			- [Basic SQS event source](#basic-sqs-event-source)
+>			- [Filtering SQS event source](#filtering-sqs-event-source)
 >		- [Lambda with container](#lambda-with-container)
 >			- [code](#lambda-with-container-code)
 >			- [Setting up environment variables and passing arguments](#setting-up-environment-variables-and-passing-arguments)	
@@ -2371,6 +2373,7 @@ const lambda = new Lambda({
 ```
 
 ### SQS event source
+#### Basic SQS event source
 
 ```js
 const lambda = new Lambda({
@@ -2388,7 +2391,35 @@ const lambda = new Lambda({
 })
 ```
 
-> __NOTE__: To configure a dead-letter queue that catches the SQS messages that could not be delivered to the Lambda, [add a dead-letter queue on `myQueue`](#creating-a-new-queue).
+> __NOTE__: 
+> - To configure a dead-letter queue that catches the SQS messages that could not be delivered to the Lambda, [add a dead-letter queue on `myQueue`](#creating-a-new-queue).
+> - To learn more about the shape of an SQS event received by an Lambda, please refer to the Annexes under the [SQS event source mapping payload](#sqs-event-source-mapping-payload) section.
+
+#### Filtering SQS event source
+
+```js
+const lambda = new Lambda({
+	name: 'my-example',
+	fn: {
+		runtime: 'nodejs12.x', 
+		dir: resolve('./app')
+	},
+	eventSources: [{
+		name: 'sqs',
+		queue: myQueue, // Also support { arn:myQueue.arn }
+		filterCriteria: { // Doc: https://docs.aws.amazon.com/lambda/latest/dg/invocation-eventfiltering.html#filtering-SQS
+			filters:[{
+				// Only react to SQS messages set with `body.type == 'check'` 
+				pattern: JSON.stringify({
+					body: {
+						type:['check']
+					}
+				})
+			}]
+		}
+	}]
+})
+```
 
 ### Lambda with container
 
