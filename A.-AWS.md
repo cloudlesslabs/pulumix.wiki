@@ -116,6 +116,7 @@
 >		- [Read SSM Parameter Store](#read-ssm-parameter-store)
 >		- [Read Cloudwatch logs](#read-cloudwatch-logs)
 >		- [Publish to SNS](#publish-to-sns)
+>		- [Send message to SQS](#send-message-to-sqs)
 >	- [Docker files examples](#docker-files-examples)
 >		- [`Dockerfile` example](#dockerfile-example)
 >		- [`.dockerignore` example](#dockerignore-example)
@@ -3451,6 +3452,7 @@ With `http` ot `https` protocols, a subscription to an SNS topic must be manuall
 ```js
 const { aws: { sqs } } = require('@cloudlessopenlabs/pulumix')
 
+// For more config, please refer to the Pulumi doc: https://www.pulumi.com/registry/packages/aws/api-docs/sqs/queue/
 const queue = new sqs.Queue({
 	name: 'my-queue',
 	description: 'This is my queue',
@@ -3458,7 +3460,8 @@ const queue = new sqs.Queue({
 	// redrivePolicy: {
 	// 	deadLetterQueue: true, // This automatically provisions a DLQ for this queue,
 	// 	maxReceiveCount: 4 // Default is 10
-	// }
+	// },
+	// visibilityTimeoutSeconds: 600
 })
 ```
 
@@ -3818,6 +3821,33 @@ const snsPolicy = pulumi.output(fanOutTopic.arn).apply(arn => new aws.iam.Policy
 			Effect: 'Allow'
 		}]
 	})
+}))
+```
+
+### Send message to SQS
+
+```js
+const sqsPolicyName = 'my-project-allow-sqs-send-msg'
+const sqsPolicy = pulumi.output(queue.arn).apply(queueArn => new aws.iam.Policy(sqsPolicyName, {
+	name: sqsPolicyName,
+	description: 'Allows to send message to SQS.',
+	path: '/',
+	policy: JSON.stringify({
+		Version: '2012-10-17',
+		Statement: [{
+			Action: [
+				'sqs:SendMessage'
+			],
+			Resource: queueArn, 
+			Effect: 'Allow'
+		}]
+	}),
+	tags: {
+		...tags,
+		Name: sqsPolicyName
+	}
+}, {
+	protect: PROTECT
 }))
 ```
 
