@@ -57,10 +57,12 @@
 >			- [Pre-lambda policy creation](#pre-lambda-policy-creation)
 >			- [Post-lambda policy creation](#post-lambda-policy-creation)
 >		- [Letting other AWS services to access a lambda](#letting-other-aws-services-to-access-a-lambda)
->		- [Scheduling a lambda](#scheduling-a-lambda)
->		- [SQS event source](#sqs-event-source)
->			- [Basic SQS event source](#basic-sqs-event-source)
->			- [Filtering SQS event source](#filtering-sqs-event-source)
+>		- [Event sourcing](#event-sourcing)
+>			- [Scheduler aka EventBridge](#scheduler-aka-eventbridge---event-source)
+>			- [SNS](#sns---event-source)
+>			- [SQS](#sqs---event-source)
+>				- [Basic SQS event source](#basic-sqs-event-source)
+>				- [Filtering SQS event source](#filtering-sqs-event-source)
 >		- [Lambda with container](#lambda-with-container)
 >			- [code](#lambda-with-container-code)
 >			- [Setting up environment variables and passing arguments](#setting-up-environment-variables-and-passing-arguments)	
@@ -2314,7 +2316,8 @@ new aws.lambda.Permission(name, {
 
 > To easily find the principal's name, use the the command `npx get-principals`.
 
-### Scheduling a lambda
+### Event sourcing
+#### Scheduler aka EventBridge - Event source
 
 ```js
 const { aws:{ Lambda } } = require('@cloudlessopenlabs/pulumix')
@@ -2372,8 +2375,26 @@ const lambda = new Lambda({
 })
 ```
 
-### SQS event source
-#### Basic SQS event source
+#### SNS - Event source
+
+```js
+const lambda = new Lambda({
+	name: 'my-example',
+	fn: {
+		runtime: 'nodejs12.x', 
+		dir: resolve('./app')
+	},
+	eventSources: [{
+		name: 'sqs',
+		queue: myQueue, // Also support { arn:myQueue.arn }
+		// batchSize: 1, // Default 10. Max 10,000 for standard queue and 10 for FIFO. That's the max number of message that a single Lambda can pull at once. 
+		// filterCriteria: ... // Optional. Refer to doc: https://www.pulumi.com/registry/packages/aws/api-docs/lambda/eventsourcemapping/#sqs-with-event-filter
+	}]
+})
+```
+
+#### SQS - Event source
+##### Basic SQS event source
 
 ```js
 const lambda = new Lambda({
@@ -2395,7 +2416,7 @@ const lambda = new Lambda({
 > - To configure a dead-letter queue that catches the SQS messages that could not be delivered to the Lambda, [add a dead-letter queue on `myQueue`](#creating-a-new-queue).
 > - To learn more about the shape of an SQS event received by an Lambda, please refer to the Annexes under the [SQS event source mapping payload](#sqs-event-source-mapping-payload) section.
 
-#### Filtering SQS event source
+##### Filtering SQS event source
 
 ```js
 const lambda = new Lambda({
