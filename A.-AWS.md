@@ -3804,7 +3804,10 @@ const s3ObjectPolicy = new aws.iam.Policy(s3ObjectPolicyName, {
 				's3:List*',
 				's3:PutObject'
 			],
-			Resource: [join(logBucketArn,'*')], // Notice that you cannot simply use the bucket's ARN. 
+			Resource: [
+				join(logBucketArn,'*'), // Notice that you cannot simply use the bucket's ARN. 
+				logBucketArn // We also need this guy otherwise the listObject API fails with "access denied"
+			], 
 			Effect: 'Allow'
 		}]
 	})
