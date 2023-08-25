@@ -3121,6 +3121,7 @@ const website = new Website({
 		// routingRules: [{ ... }], // Full doc at https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/aws-properties-s3-websiteconfiguration-routingrules.html
 		cloudfront: {
 			invalidateOnUpdate: true,
+			// compress: true, // Adds 'gzip' compression. 'brotli' not supported by this `pulumix` version yet.
 			// allowedMethods: ['GET'], // Default ['GET', 'HEAD', 'OPTIONS']
 			// customDomains: ['example.com', 'www.example.com'],
 			// acm: { arn: 'arn:...' }, // ARN of the ACM certificate for the domains defined in 'customDomains'. REQUIRED if 'customDomains' is defined.
