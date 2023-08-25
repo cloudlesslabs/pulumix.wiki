@@ -3122,6 +3122,15 @@ const website = new Website({
 		cloudfront: {
 			invalidateOnUpdate: true,
 			// compress: true, // Adds 'gzip' compression. 'brotli' not supported by this `pulumix` version yet.
+			// cacheTtl: {
+			// 	min: 3600, // Default 0. Cache the content on CloudFront for minimum 1 hour. This is used in case the origin server uses a 'cache-control:max-age=30' lower than 1 hour.
+			// 	max: 86400, // Default 86400. Cache the content on CloudFront for maximum 1 hour. This is used in case the origin server uses a 'cache-control:max-age=30000000' greater than 1 day.
+			// 	default: 86400, // Default 3600. Cache the content on CloudFront for 1 day
+			// 	cacheControl:'max-age=86400' // sets the 'cache-control:max-age=86400' header.
+			// },
+			// customHeaders: {
+			// 	hello:'world'
+			// },
 			// allowedMethods: ['GET'], // Default ['GET', 'HEAD', 'OPTIONS']
 			// customDomains: ['example.com', 'www.example.com'],
 			// acm: { arn: 'arn:...' }, // ARN of the ACM certificate for the domains defined in 'customDomains'. REQUIRED if 'customDomains' is defined.
