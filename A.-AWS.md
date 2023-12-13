@@ -2331,7 +2331,7 @@ const lambda = new Lambda({
 	},
 	eventSources: [{
 		name: 'schedule',
-		expression: 'rate(1 minute)'
+		expression: 'rate(1 minute)' // 'cron(30 0 * * *)' // Every day at 12:30AM UTC
 	}]
 })
 ```
