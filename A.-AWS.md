@@ -159,6 +159,19 @@ Related topic:
 ## API Gateway
 ### API Gateway - Basis usage
 
+> __WARNING:__ When configuring a Lambda with an API Gateway, that Lambda __MUST RETURN A RESPONSE WITH A SPECIFIC SCHEMA!__ For example. It must return an object with a `statusCode` and a `body` value:
+> ```js
+> const { doSomething } = require('./src')
+> 
+> exports.handler = async ev => {
+> 	const message = await doSomething()
+> 	return {
+> 		statusCode: 200,
+> 		body: message
+> 	}
+> }
+> ```
+
 ```js
 const { aws: { apiGateway, Lambda, sns } } = require('@cloudlessopenlabs/pulumix')
 
@@ -270,8 +283,15 @@ const apiGatewaySettings = apiGateway.enableCloudwatch()
 ### API Gateway - Custom domain
 #### Completing the API Gateway custom domain challenge
 
-Error creating API Gateway Domain Name: BadRequestException: The specified SSL certificate doesn't exist, isn't in us-east-1 region, isn't valid, or doesn't include a valid certificate chain
+When you first deploy your API Gateway with a custom domain as described in the previous section, this deployment will fail with the following error:
 
+```shell
+Error creating API Gateway Domain Name: BadRequestException: The specified SSL certificate doesn't exist, isn't in us-east-1 region, isn't valid, or doesn't include a valid certificate chain.
+```
+
+That's because the new SSL certificate provisionned by AWS Certificate Manager requires manual verification. You will have to manually verify you own that domain first and then try to redeploy again:
+
+- Login to the AWS Account where you were trying to deploy the API Gateway. A new SSL certificate must be in a `Pending validation` status in ACM.
 - Manually validate the ACM certificate:
 	- Browse to `AWS Certificate Manager (ACM)`.
 	- Select the `us-east-1` region.
