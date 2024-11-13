@@ -70,6 +70,8 @@
 >		- [Lambda with Layers](#lambda-with-layers)
 >		- [Lambda versions and aliases](#lambda-versions-and-aliases)
 >		- [Lambda in private subnets](#lambda-in-private-subnets)
+>		- [Lambda with a native function URL](#lambda-with-a-native-function-url)
+>		- [Lambda with reserved concurrency](#lambda-with-reserved-concurrency)
 >	- [Policy](#aws-policy)
 >	- [Role](#aws-role)
 >	- [Route 53](#route-53)
@@ -108,6 +110,7 @@
 >	- [API Gateway - `No integration defined for method`](#api-gateway---no-integration-defined-for-method)
 >	- [Lambda - `RangeError: Array buffer allocation failed`](#lambda---rangeerror-array-buffer-allocation-failed)
 >	- [SQS - Dead-letter queue - `waiting for SQS Queue ... attributes to create: timeout while waiting for state to become 'equal' (last state: 'notequal', timeout: 2m0s)`](#sqs---dead-letter-queue---waiting-for-sqs-queue--attributes-to-create-timeout-while-waiting-for-state-to-become-equal-last-state-notequal-timeout-2m0s)
+>	- [`InvalidParameterValueException: Specified ReservedConcurrentExecutions for function decreases account's UnreservedConcurrentExecution below its minimum value of [10]`](#invalidparametervalueexception-specified-reservedconcurrentexecutions-for-function-decreases-accounts-unreservedconcurrentexecution-below-its-minimum-value-of-10)
 > * [FAQ](#faq)
 >	- [How to create DB credentials in AWS Secret Manager?](#how-to-create-db-credentials-in-aws-secret-manager)
 > * [Annexes](#annexes)
@@ -2754,6 +2757,36 @@ Full API doc at https://www.pulumi.com/registry/packages/aws/api-docs/lambda/ali
 
 ### Lambda in private subnets
 
+### Lambda with a native function URL
+
+```js
+// More details at https://www.pulumi.com/registry/packages/aws/api-docs/lambda/functionurl/
+const aws = require('@pulumi/aws')
+
+const LAMBDA_NAME_OR_ARN = 'your-lambda'
+const reporting_lambda_function_url = new aws.lambda.FunctionUrl(LAMBDA_NAME_OR_ARN, {
+	functionName: LAMBDA_NAME_OR_ARN,
+	authorizationType: "NONE",
+})
+```
+
+> The URL is under `reporting_lambda_function_url.functionUrl`.
+
+### Lambda with reserved concurrency
+
+> __IMPORTANT:__ By default, this configuration is not available. You will need to request a change of quotas first. To learn more about this, please refer to the [`InvalidParameterValueException: Specified ReservedConcurrentExecutions for function decreases account's UnreservedConcurrentExecution below its minimum value of [10]`](#invalidparametervalueexception-specified-reservedconcurrentexecutions-for-function-decreases-accounts-unreservedconcurrentexecution-below-its-minimum-value-of-10) section.
+
+Use the `reservedConcurrentExecutions` option:
+
+```js
+const { aws: { Lambda } } = require('@cloudlessopenlabs/pulumix')
+
+const lambda = new Lambda({
+	// ... rest of the config here
+	reservedConcurrentExecutions: 1
+}
+```
+
 ## AWS Policy
 
 ```js
@@ -3731,6 +3764,14 @@ This is usually due to insufficient memory on the Lambda. Try increasing it.
 ## SQS - Dead-letter queue - `waiting for SQS Queue ... attributes to create: timeout while waiting for state to become 'equal' (last state: 'notequal', timeout: 2m0s)`
 
 Redeploy a second time and this will fix this issue.
+
+## `InvalidParameterValueException: Specified ReservedConcurrentExecutions for function decreases account's UnreservedConcurrentExecution below its minimum value of [10]`
+
+This message means that:
+- the current minimum amount of unreserved concurrency is 10. This is a buffer to make sure there are enough Lambdas ready to respond to requests;
+- by setting the reserved concurrency on your lambda, you are decreasing the available amount of available concurrent execution below that minimum. In my case, my account's concurrent executions was 10 so setting the reserved concurrent execution to just 1 threw that error, because the resulting amount of unreserved concurrent execution would have dropped to 9. 
+
+To fix this issue, you have to request an increase of your account's Lambda `Concurrent executions` quota, which in my case was only set to 10.
 
 # FAQ
 ## How to create DB credentials in AWS Secret Manager?
