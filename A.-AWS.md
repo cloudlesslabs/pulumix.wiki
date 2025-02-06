@@ -7,6 +7,7 @@
 >		- [Basis usage](#api-gateway---basis-usage)
 >		- [Payloads](#api-gateway---payloads)
 >			- [Proxied Lambda](#proxied-lambda)
+>		- [Configuring CORS](#configuring-cors)
 >		- [Logging](#api-gateway---logging)
 >		- [Custom domain](#api-gateway---custom-domain)
 >	- [AppSync](#appsync)
@@ -108,6 +109,7 @@
 >	- [VPC](#vpc)
 > * [Troubleshooting](#troubleshooting)
 >	- [API Gateway - `No integration defined for method`](#api-gateway---no-integration-defined-for-method)
+>	- [API Gateway - `Missing Authentication Token`](#api-gateway---missing-authentication-token)
 >	- [Lambda - `RangeError: Array buffer allocation failed`](#lambda---rangeerror-array-buffer-allocation-failed)
 >	- [SQS - Dead-letter queue - `waiting for SQS Queue ... attributes to create: timeout while waiting for state to become 'equal' (last state: 'notequal', timeout: 2m0s)`](#sqs---dead-letter-queue---waiting-for-sqs-queue--attributes-to-create-timeout-while-waiting-for-state-to-become-equal-last-state-notequal-timeout-2m0s)
 >	- [`InvalidParameterValueException: Specified ReservedConcurrentExecutions for function decreases account's UnreservedConcurrentExecution below its minimum value of [10]`](#invalidparametervalueexception-specified-reservedconcurrentexecutions-for-function-decreases-accounts-unreservedconcurrentexecution-below-its-minimum-value-of-10)
@@ -162,7 +164,9 @@ Related topic:
 ## API Gateway
 ### API Gateway - Basis usage
 
-> __WARNING:__ When configuring a Lambda with an API Gateway, that Lambda __MUST RETURN A RESPONSE WITH A SPECIFIC SCHEMA!__ For example. It must return an object with a `statusCode` and a `body` value:
+> __WARNING:__ 
+
+> - When configuring a Lambda with an API Gateway, that Lambda __MUST RETURN A RESPONSE WITH A SPECIFIC SCHEMA!__ For example. It must return an object with a `statusCode` and a `body` value:
 > ```js
 > const { doSomething } = require('./src')
 > 
@@ -174,6 +178,8 @@ Related topic:
 > 	}
 > }
 > ```
+>
+> - __CORS IS NOT ENABLED!!!__ You have to enable this manually yourself. Please refer to the [Configuring CORS](#configuring-cors) section to learn more about this.
 
 ```js
 const { aws: { apiGateway, Lambda, sns } } = require('@cloudlessopenlabs/pulumix')
@@ -223,7 +229,9 @@ const restApi = new apiGateway.RestApi({
 			version: '0.0.8',
 			description: 'Reset the integration passthrough behavior'
 		},
-		cloudwatch: {
+		// IMPORTANT - Setting up CloudWatch will fail if the logging setting is not enabled at the account level. 
+		// To set this up, use the apiGateway.enableCloudwatch('some-unique-name') API.
+		cloudwatch: { 
 			level: 'INFO',					
 			metrics: false,					
 			fullRequestResponse: true,		
@@ -275,12 +283,36 @@ const restApi = new apiGateway.RestApi({
 }
 ```
 
+### Configuring CORS
+
+To enable CORS, you have to:
+- Add an `OPTIONS` method on each resource that needs it.
+- In your backend (e.g., AWS Lambda), for each resource:
+	- You must handle the `OPTIONS` requests as follow:
+	```js
+	if (httpMethod == 'OPTIONS')
+		return {
+			statusCode: 200,
+			headers: {
+				'Access-Control-Allow-Origin': '*',  // Or specify your domain: "https://yourwebsite.com"
+				'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',  // Allowed methods
+				'Access-Control-Allow-Headers': 'Content-Type, Authorization',  // Allowed headers
+				'Access-Control-Allow-Credentials': 'true',  // Only if using cookies/auth headers
+			},
+			body: JSON.stringify({ message: 'CORS preflight successful' })
+		}
+	```
+	- You nust return CORS headers (same as above) with your response.
+
 ### API Gateway - Logging
 
 ```js
 // WARNING: This is a global setting inside an AWS Account. 
 // Do not run this command in any other stack as it may creates side-effect
-const apiGatewaySettings = apiGateway.enableCloudwatch()
+const apiGatewaySettings = apiGateway.enableCloudwatch('some-unique-name',{ 
+	tags:{ hello:'world' },
+	protect:false
+})
 ```
 
 ### API Gateway - Custom domain
@@ -3756,6 +3788,10 @@ The last thing to be aware of is that the private subnets will also provision 3 
 This can happen when an update to an API Gateway's integration caused a delete and replace of that integration. If a stage and existing snapshots (aka deployments) already existed, those snapshot will fail with this error message because thay assume the integration to exist. 
 
 To fix this error, refresh the stack so that the deleted integration is synched with the stack and Pulumi figures out that it has to reprovisions that integration before updating the snapshot.
+
+## API Gateway - `Missing Authentication Token`
+
+This is a fucked up message that should instead be a `404 not found`. You probably have added a new endpoint but have forgotten to add a new API Gateway deployment. Simply update the stage's snapshot version to force a new API Gateway  deployment and then redeploy your Pulumi stack.
 
 ## Lambda - `RangeError: Array buffer allocation failed`
 
