@@ -10,6 +10,7 @@
 >		- [Configuring CORS](#configuring-cors)
 >		- [Logging](#api-gateway---logging)
 >		- [Custom domain](#api-gateway---custom-domain)
+>		- [Secure API with Cognito](#secure-api-with-cognito)
 >	- [AppSync](#appsync)
 >		- [Default AppSync settings](#default-appsync-settings)
 >		- [Auth with Cognito, OIDC and IAM](#auth-with-cognito-oidc-and-iam)
@@ -29,6 +30,7 @@
 >				- [Configure a `rds-db:connect` action on the IAM role](#configure-a-rds-dbconnect-action-on-the-iam-role)
 >		- [Using AWS Secrets Manager to manage Aurora's credentials](#using-aws-secrets-manager-to-manage-auroras-credentials)
 >	- [Cognito](#cognito)
+>		- [Must know](#cognito---must-know)
 >		- [User Pool with a domain](#user-pool-with-a-domain)
 >			- [Triggers](#triggers)
 >				- [Pre-signup Lambda](#pre-signup-lambda)
@@ -110,6 +112,7 @@
 > * [Troubleshooting](#troubleshooting)
 >	- [API Gateway - `No integration defined for method`](#api-gateway---no-integration-defined-for-method)
 >	- [API Gateway - `Missing Authentication Token`](#api-gateway---missing-authentication-token)
+>	- [Cognito - `Unauthorized`](#cognito---unauthorized)
 >	- [Lambda - `RangeError: Array buffer allocation failed`](#lambda---rangeerror-array-buffer-allocation-failed)
 >	- [SQS - Dead-letter queue - `waiting for SQS Queue ... attributes to create: timeout while waiting for state to become 'equal' (last state: 'notequal', timeout: 2m0s)`](#sqs---dead-letter-queue---waiting-for-sqs-queue--attributes-to-create-timeout-while-waiting-for-state-to-become-equal-last-state-notequal-timeout-2m0s)
 >	- [`InvalidParameterValueException: Specified ReservedConcurrentExecutions for function decreases account's UnreservedConcurrentExecution below its minimum value of [10]`](#invalidparametervalueexception-specified-reservedconcurrentexecutions-for-function-decreases-accounts-unreservedconcurrentexecution-below-its-minimum-value-of-10)
@@ -351,6 +354,64 @@ That's because the new SSL certificate provisionned by AWS Certificate Manager r
 #### Destroying an API Gateway with a custom domain
 
 If the API Gateway uses the _edge_ mode, the Certificate is used by a CloudFront distribution which takes a long time before it is deleted. This long deletion process will block for the Certificate deletion. Do not freak out something is wrong. It could take up to 30 minutes. You can interupt the deletion and restart later if you prefer.
+
+### Secure API with Cognito
+
+Use the `userPoolArn` to define which Cognito User Pool to use, then, for each resource, specify the authorizer's type:
+
+```js
+const secured_method = {
+	headers: {
+		'authorization': true // requires that an 'authorization' header is passed.
+	},
+	authorizer:{ type:'COGNITO_USER_POOLS' },
+	lambda_proxy: {
+		lambda
+	}
+}
+const public_method = { lambda_proxy: { lambda } }
+
+const add_cors = methods => {
+	return {
+		...methods,
+		OPTIONS: public_method
+	}
+}
+
+const rest_api = new apiGateway.RestApi({
+	name: createResourceName(),
+	userPoolArn:user_pool.arn, #
+	resources: {
+		'auth': add_cors({ GET: secured_method }),
+		'balances': add_cors({ GET: secured_method }),
+		'active-trading-pairs': add_cors({ GET: secured_method }),
+		'active-transactions': add_cors({ GET: secured_method }),
+		'buy': add_cors({ POST: secured_method }),
+		'sell': add_cors({ POST: secured_method }),
+		'danger': { 
+			'stop-config': add_cors({
+				GET: secured_method,
+				PUT: secured_method,
+			})
+		},
+		'ping': { GET: public_method }
+	},
+	stages: [{
+		name: 'v1',
+		snapshot: {
+			version: '1.0.2',
+			description: 'version 1.0.2'
+		},
+		cloudwatch: {
+			level: 'INFO',					
+			metrics: false,					
+			fullRequestResponse: true,		
+			logsRetentionInDays:14
+		}
+	}],
+	tags
+})
+```
 
 ## AppSync
 ### Default AppSync settings
@@ -1037,6 +1098,10 @@ AWS Cognito is a fully-managed AWS Auth Server as a Service. It requires to crea
 Configuring Cognito is not trivial. The easiest is to refer to some examples:
 - [Configuring a direct signup without any user confirmation](#configuring-a-direct-signup-without-any-user-confirmation): This is the easiest, but also the least robust and secured.
 - [Configuring signup with required email confirmation for account activation](#configuring-signup-with-required-email-confirmation-for-account-activation): Most standard approach.
+
+### Cognito - Must know
+
+- __By default, Cognito uses the *idendity token*__ instead of the access token to secure API requests. This is fucking bizarre, but if you use the access token as the bearer token, you will receive a Unauthorize error. The access token is used when specific scopes are set up on the App client. 
 
 ### User Pool with a domain
 
@@ -3792,6 +3857,10 @@ To fix this error, refresh the stack so that the deleted integration is synched 
 ## API Gateway - `Missing Authentication Token`
 
 This is a fucked up message that should instead be a `404 not found`. You probably have added a new endpoint but have forgotten to add a new API Gateway deployment. Simply update the stage's snapshot version to force a new API Gateway  deployment and then redeploy your Pulumi stack.
+
+## Cognito - `Unauthorized`
+
+This is most likely because you are using the access token as your bearer token. This makes perfect sense in the OAuth2.0 world, but for whatever fucking reason, Cognito uses the identity token instead. Go figure!!!
 
 ## Lambda - `RangeError: Array buffer allocation failed`
 
