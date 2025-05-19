@@ -2526,7 +2526,8 @@ const lambda = new Lambda({
 	eventSources: [{
 		name: 'sqs',
 		queue: myQueue, // Also support { arn:myQueue.arn }
-		// batchSize: 1, // Default 10. Max 10,000 for standard queue and 10 for FIFO. That's the max number of message that a single Lambda can pull at once. 
+		// batchSize: 1, // Default 10. Above 10, 'maximumBatchingWindowInSeconds' must be set to at least 1.Max 10,000 for standard queue and 10 for FIFO. That's the max number of message that a single Lambda can pull at once. 
+		// maximumBatchingWindowInSeconds: 1, // This is the max amount of time the queue will wait to send message to the Lambda
 		// filterCriteria: ... // Optional. Refer to doc: https://www.pulumi.com/registry/packages/aws/api-docs/lambda/eventsourcemapping/#sqs-with-event-filter
 	}]
 })
