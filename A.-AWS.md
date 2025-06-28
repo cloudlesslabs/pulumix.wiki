@@ -2865,7 +2865,14 @@ const LAMBDA_NAME_OR_ARN = 'your-lambda'
 const reporting_lambda_function_url = new aws.lambda.FunctionUrl(LAMBDA_NAME_OR_ARN, {
 	functionName: LAMBDA_NAME_OR_ARN,
 	authorizationType: "NONE",
-})
+	cors: { // Use this to enable CORS
+		allowCredentials: false,
+		allowOrigins: ['*'],
+		allowMethods: ['*'],
+		allowHeaders: ['*'],
+		exposeHeaders: ['*'],
+		maxAge: 86400,
+	}
 ```
 
 > The URL is under `reporting_lambda_function_url.functionUrl`.
