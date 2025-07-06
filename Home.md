@@ -5,6 +5,7 @@ This wiki contains the following sections:
 - [0. CORE APIs](https://github.com/cloudlesslabs/pulumix/wiki/0.-CORE-APIs): Core APIs applicable to any Cloud provider.
 - [A. AWS](https://github.com/cloudlesslabs/pulumix/wiki/A.-AWS): AWS modules
 - [B. GCP](https://github.com/cloudlesslabs/pulumix/wiki/B.-GCP): GCP modules
+- [W. AWS LLM DOCS](https://github.com/cloudlesslabs/pulumix/wiki/W.-AWS-LLM-DOCS): Docs you can include in your project to teach LLMs how to use Pulumix
 - [W. Docker](https://github.com/cloudlesslabs/pulumix/wiki/W.-Docker): Docker modules
 - [X. Annexes](https://github.com/cloudlesslabs/pulumix/wiki/X.-Annexes): Pulumi related information:
 	- [Common Pulumi code snippets](https://github.com/cloudlesslabs/pulumix/wiki/X.-Annexes#common-pulumi-code-snippets)
