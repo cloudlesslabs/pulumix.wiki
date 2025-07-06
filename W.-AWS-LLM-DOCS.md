@@ -10,7 +10,12 @@
 ```javascript
 const pulumi = require('@pulumi/pulumi')
 const aws = require('@pulumi/aws')
-const { aws: { VPC, SecurityGroup, EC2, Lambda, rds, sqs, sns, s3, Secret, Parameter, apiGateway, appSync, cognito }, getProject, getStack, unwrap } = require('@cloudlessopenlabs/pulumix')
+const awsx = require('@pulumi/awsx')
+const { aws: { 
+  VPC, SecurityGroup, EC2, Lambda, rds, sqs, sns, s3, Secret, Parameter, 
+  apiGateway, appSync, cognito, dynamodb, efs, eventbridge, cloudwatch,
+  route53, ses, stepfunctions, ecr 
+}, getProject, getStack, unwrap } = require('@cloudlessopenlabs/pulumix')
 const { resolve, join } = require('path')
 
 // Standard project setup
@@ -109,13 +114,19 @@ const lambdaConfig = pulumi.all([
 ```javascript
 const vpc = new VPC({
   name: PROJECT,
-  subnets: [{ type: 'public' }, { type: 'private' }],
-  numberOfAvailabilityZones: 3,
-  numberOfNatGateways: 0, // 0 for cost savings, >0 for internet access from private
+  subnets: [
+    { type: 'public' },   // Internet Gateway attached, public IPs
+    { type: 'private' },  // NAT Gateway for outbound internet
+    { type: 'isolated' }  // No internet access, internal only
+  ],
+  numberOfAvailabilityZones: 3, // Default: 2, Max depends on region
+  numberOfNatGateways: 1, // 0 = no internet from private, 1 = single NAT, 'all' = one per AZ
+  cidrBlock: '10.0.0.0/16', // Default, supports /16 to /28
   protect: false,
   tags
 })
 // Outputs: vpc.id, vpc.publicSubnets, vpc.privateSubnets, vpc.isolatedSubnets
+// Note: Subnet updates cause replacement - plan infrastructure carefully
 ```
 
 ### VPC Endpoints
@@ -334,6 +345,59 @@ const bastion = new EC2({
   tags
 })
 // Outputs: bastion.id, bastion.publicIp, bastion.privateIp
+
+// EC2 with user data and instance profile
+const webServer = new EC2({
+  name: createResourceName('web-server'),
+  instanceType: 't3.small',
+  ami: 'ami-0c94855ba95c574c0',
+  vpcId: vpc.id,
+  subnetId: vpc.privateSubnets[0].id,
+  userData: `#!/bin/bash
+    yum update -y
+    yum install -y httpd
+    systemctl start httpd
+    systemctl enable httpd
+    echo "<h1>Hello from ${PROJECT}</h1>" > /var/www/html/index.html
+  `,
+  iamInstanceProfile: new aws.iam.InstanceProfile('web-profile', {
+    role: webRole.name
+  }),
+  rootBlockDevice: {
+    volumeSize: 20,
+    volumeType: 'gp3',
+    encrypted: true
+  },
+  additionalBlockDevices: [{
+    deviceName: '/dev/sdf',
+    volumeSize: 100,
+    volumeType: 'gp3',
+    encrypted: true,
+    deleteOnTermination: false
+  }],
+  tags
+})
+
+// IAM role for EC2
+const webRole = new aws.iam.Role('web-role', {
+  assumeRolePolicy: JSON.stringify({
+    Version: '2012-10-17',
+    Statement: [{
+      Action: 'sts:AssumeRole',
+      Effect: 'Allow',
+      Principal: {
+        Service: 'ec2.amazonaws.com'
+      }
+    }]
+  }),
+  tags
+})
+
+// Attach policies to role
+const s3Access = new aws.iam.RolePolicyAttachment('s3-access', {
+  role: webRole.name,
+  policyArn: 'arn:aws:iam::aws:policy/AmazonS3ReadOnlyAccess'
+})
 ```
 
 ### Lambda Function
@@ -436,6 +500,108 @@ const singletonLambda = new Lambda({
   timeout: 900,
   tags
 })
+
+// SNS event source
+const snsLambda = new Lambda({
+  name: createResourceName('sns-processor'),
+  eventSources: [{
+    name: 'sns',
+    topic: notificationTopic
+  }],
+  // ... other config
+})
+```
+
+### Lambda Advanced Features
+
+```javascript
+// Lambda Layers
+const utilsLayer = new aws.lambda.LayerVersion('utils-layer', {
+  layerName: createResourceName('utils'),
+  code: new pulumi.asset.AssetArchive({
+    'nodejs': new pulumi.asset.FileArchive('./layers/utils')
+  }),
+  compatibleRuntimes: ['nodejs18.x', 'nodejs20.x'],
+  description: 'Shared utilities'
+})
+
+const lambdaWithLayers = new Lambda({
+  name: createResourceName('app-with-layers'),
+  fn: { runtime: 'nodejs18.x', dir: resolve('./app') },
+  layers: [utilsLayer.arn, 'arn:aws:lambda:region:123456789012:layer:shared-lib:1'],
+  tags
+})
+
+// Lambda versions and aliases
+const versionedLambda = new Lambda({
+  name: createResourceName('versioned-api'),
+  fn: { runtime: 'nodejs18.x', dir: resolve('./api') },
+  publish: true, // Create new version on each deployment
+  tags
+})
+
+const stableAlias = new aws.lambda.Alias('stable', {
+  functionName: versionedLambda.name,
+  functionVersion: versionedLambda.version,
+  name: 'stable',
+  routingConfig: {
+    additionalVersionWeights: {
+      [versionedLambda.version]: 0.1 // 10% traffic to new version
+    }
+  }
+})
+
+// Lambda with Function URL
+const publicLambda = new Lambda({
+  name: createResourceName('public-api'),
+  fn: { runtime: 'nodejs18.x', dir: resolve('./public-api') },
+  functionUrl: {
+    authorizationType: 'NONE', // or 'AWS_IAM'
+    cors: {
+      allowOrigins: ['*'],
+      allowMethods: ['GET', 'POST'],
+      allowHeaders: ['content-type', 'x-api-key'],
+      maxAge: 86400
+    }
+  },
+  tags
+})
+// Outputs: publicLambda.functionUrl
+
+// Lambda with architecture selection (ARM64 for better price/performance)
+const armLambda = new Lambda({
+  name: createResourceName('arm-processor'),
+  fn: { 
+    runtime: 'nodejs18.x', 
+    dir: resolve('./processor'),
+    architecture: 'arm64' // Default in pulumix, use 'x86_64' for x86
+  },
+  tags
+})
+
+// Lambda with post-creation policy attachment
+const dataLambda = new Lambda({
+  name: createResourceName('data-processor'),
+  fn: { runtime: 'nodejs18.x', dir: resolve('./data-app') },
+  tags
+})
+
+// Attach policy after Lambda creation
+const s3ReadPolicy = bucket.arn.apply(arn => 
+  new aws.iam.RolePolicyAttachment('s3-read', {
+    role: dataLambda.role.name,
+    policyArn: new aws.iam.Policy('s3-read-policy', {
+      policy: JSON.stringify({
+        Version: '2012-10-17',
+        Statement: [{
+          Effect: 'Allow',
+          Action: ['s3:GetObject', 's3:ListBucket'],
+          Resource: [arn, `${arn}/*`]
+        }]
+      })
+    }).arn
+  })
+)
 ```
 
 ## Database
@@ -497,6 +663,87 @@ const aurora = new rds.Aurora({
   tags
 })
 // Outputs: aurora.endpoint, aurora.proxy.endpoint (or aurora.proxyEnpoint), aurora.arn, aurora.clusterResourceId
+```
+
+### DynamoDB
+
+```javascript
+const { aws: { dynamodb } } = require('@cloudlessopenlabs/pulumix')
+
+// Basic table with partition and sort keys
+const table = new dynamodb.Table({
+  name: createResourceName('users'),
+  hashKey: 'userId',
+  rangeKey: 'createdAt',
+  attributes: [
+    { name: 'userId', type: 'S' },
+    { name: 'createdAt', type: 'N' },
+    { name: 'email', type: 'S' },
+    { name: 'status', type: 'S' }
+  ],
+  billingMode: 'PAY_PER_REQUEST', // or 'PROVISIONED'
+  tags
+})
+
+// Table with Global Secondary Index (GSI)
+const ordersTable = new dynamodb.Table({
+  name: createResourceName('orders'),
+  hashKey: 'orderId',
+  attributes: [
+    { name: 'orderId', type: 'S' },
+    { name: 'customerId', type: 'S' },
+    { name: 'status', type: 'S' },
+    { name: 'createdAt', type: 'N' }
+  ],
+  globalSecondaryIndexes: [{
+    name: 'customer-index',
+    hashKey: 'customerId',
+    rangeKey: 'createdAt',
+    projectionType: 'ALL',
+    nonKeyAttributes: []
+  }, {
+    name: 'status-index',
+    hashKey: 'status',
+    rangeKey: 'createdAt',
+    projectionType: 'INCLUDE',
+    nonKeyAttributes: ['customerId', 'amount']
+  }],
+  tags
+})
+
+// Table with DynamoDB Streams
+const eventsTable = new dynamodb.Table({
+  name: createResourceName('events'),
+  hashKey: 'eventId',
+  rangeKey: 'timestamp',
+  attributes: [
+    { name: 'eventId', type: 'S' },
+    { name: 'timestamp', type: 'N' }
+  ],
+  streamSpecification: {
+    streamViewType: 'NEW_AND_OLD_IMAGES' // or 'NEW_IMAGE', 'OLD_IMAGE', 'KEYS_ONLY'
+  },
+  timeToLiveAttribute: 'ttl', // Enable TTL
+  pointInTimeRecovery: { enabled: true },
+  tags
+})
+
+// Lambda processing DynamoDB stream
+const streamProcessor = new Lambda({
+  name: createResourceName('stream-processor'),
+  fn: { runtime: 'nodejs18.x', dir: resolve('./stream-processor') },
+  eventSources: [{
+    name: 'dynamodb',
+    eventSourceArn: eventsTable.streamArn,
+    startingPosition: 'LATEST',
+    maximumBatchingWindowInSeconds: 5,
+    batchSize: 10
+  }],
+  policies: [{
+    arn: 'arn:aws:iam::aws:policy/service-role/AWSLambdaDynamoDBExecutionRole'
+  }],
+  tags
+})
 ```
 
 ## Website Hosting
@@ -617,6 +864,86 @@ const subscription = new sns.Subscription({
 })
 ```
 
+### EFS (Elastic File System)
+
+```javascript
+const { aws: { efs } } = require('@cloudlessopenlabs/pulumix')
+
+// Create EFS file system
+const fileSystem = new efs.FileSystem({
+  name: createResourceName('shared-storage'),
+  performanceMode: 'generalPurpose', // or 'maxIO'
+  throughputMode: 'bursting', // or 'provisioned'
+  encrypted: true,
+  lifecyclePolicy: {
+    transitionToIa: 'AFTER_30_DAYS' // Move to Infrequent Access
+  },
+  tags
+})
+
+// Create mount targets for each subnet
+const mountTargets = vpc.privateSubnets.apply(subnets => 
+  subnets.map((subnet, index) => new aws.efs.MountTarget(`mount-${index}`, {
+    fileSystemId: fileSystem.id,
+    subnetId: subnet.id,
+    securityGroups: [efsSg.id]
+  }))
+)
+
+// Security group for EFS (NFS port 2049)
+const efsSg = new SecurityGroup({
+  name: createResourceName('efs'),
+  description: 'EFS mount target',
+  vpcId: vpc.id,
+  ingress: [{
+    protocol: 'tcp',
+    fromPort: 2049,
+    toPort: 2049,
+    securityGroups: [lambdaSg.id] // Allow Lambda access
+  }],
+  tags
+})
+
+// EFS access point for Lambda
+const accessPoint = new aws.efs.AccessPoint('lambda-access', {
+  fileSystemId: fileSystem.id,
+  posixUser: {
+    uid: 1000,
+    gid: 1000
+  },
+  rootDirectory: {
+    path: '/lambda',
+    creationInfo: {
+      ownerUid: 1000,
+      ownerGid: 1000,
+      permissions: '755'
+    }
+  },
+  tags
+})
+
+// Lambda with EFS mount
+const efsLambda = new Lambda({
+  name: createResourceName('efs-processor'),
+  fn: { runtime: 'nodejs18.x', dir: resolve('./efs-app') },
+  vpcConfig: {
+    subnetIds: vpc.privateSubnets.apply(s => s.map(x => x.id)),
+    securityGroupIds: [lambdaSg.id]
+  },
+  fileSystemConfig: {
+    arn: accessPoint.arn,
+    localMountPath: '/mnt/efs'
+  },
+  environment: {
+    variables: {
+      EFS_PATH: '/mnt/efs'
+    }
+  },
+  dependsOn: mountTargets,
+  tags
+})
+```
+
 ## API Services
 
 ### API Gateway
@@ -678,6 +1005,25 @@ const restApi = new apiGateway.RestApi({
   userPoolArn: cognitoPool.arn,
   tags
 })
+// Outputs: restApi.url, restApi.id
+
+// API Gateway with custom domain
+const customDomain = new apiGateway.DomainName({
+  name: 'api.example.com',
+  certificateArn: 'arn:aws:acm:us-east-1:123456789:certificate/abc-123', // Must be in us-east-1 for edge
+  securityPolicy: 'TLS_1_2',
+  endpointConfiguration: {
+    types: ['EDGE'] // or 'REGIONAL'
+  },
+  tags
+})
+
+const basePathMapping = new apiGateway.BasePathMapping({
+  domainName: customDomain.domainName,
+  restApi: restApi.id,
+  stage: 'v1'
+})
+// Note: Add CNAME/ALIAS record pointing to customDomain.cloudfrontDomainName
 ```
 
 ### AppSync GraphQL
@@ -808,6 +1154,215 @@ const userPool = new cognito.UserPool({
     preSignUp: { name: preSignupLambda.name, arn: preSignupLambda.arn },
     postConfirmation: { name: postConfirmLambda.name, arn: postConfirmLambda.arn }
   },
+  mfa: {
+    mode: 'OPTIONAL', // or 'ON', 'OFF'
+    methods: ['SMS_MFA', 'SOFTWARE_TOKEN_MFA']
+  },
+  accountRecovery: {
+    recoveryMechanisms: [
+      { name: 'verified_email', priority: 1 },
+      { name: 'verified_phone_number', priority: 2 }
+    ]
+  },
+  tags
+})
+
+// Identity Pool for AWS credentials
+const identityPool = new cognito.IdentityPool({
+  name: PROJECT,
+  allowUnauthenticatedIdentities: false,
+  authProviders: [{
+    type: 'COGNITO',
+    userPoolId: userPool.id,
+    clientId: userPool.defaultApp.id
+  }],
+  authenticatedRole: new aws.iam.Role('authenticated', {
+    assumeRolePolicy: JSON.stringify({
+      Version: '2012-10-17',
+      Statement: [{
+        Effect: 'Allow',
+        Principal: { Federated: 'cognito-identity.amazonaws.com' },
+        Action: 'sts:AssumeRoleWithWebIdentity',
+        Condition: {
+          StringEquals: {
+            'cognito-identity.amazonaws.com:aud': identityPool.id
+          },
+          'ForAnyValue:StringLike': {
+            'cognito-identity.amazonaws.com:amr': 'authenticated'
+          }
+        }
+      }]
+    }),
+    inlinePolicies: [{
+      name: 's3-access',
+      policy: JSON.stringify({
+        Version: '2012-10-17',
+        Statement: [{
+          Effect: 'Allow',
+          Action: ['s3:GetObject', 's3:PutObject'],
+          Resource: `arn:aws:s3:::${userBucket}/$\{cognito-identity.amazonaws.com:sub}/*`
+        }]
+      })
+    }]
+  }),
+  tags
+})
+```
+
+## Events & Monitoring
+
+### EventBridge
+
+```javascript
+const { aws: { eventbridge } } = require('@cloudlessopenlabs/pulumix')
+
+// Custom event bus
+const eventBus = new eventbridge.EventBus({
+  name: createResourceName('events'),
+  tags
+})
+
+// Schedule rule
+const scheduledRule = new eventbridge.Rule({
+  name: createResourceName('daily-batch'),
+  scheduleExpression: 'cron(0 2 * * ? *)', // 2 AM UTC daily
+  eventBusName: 'default', // or custom bus
+  tags
+})
+
+// Event pattern rule
+const orderRule = new eventbridge.Rule({
+  name: createResourceName('order-events'),
+  eventPattern: JSON.stringify({
+    source: ['orders.service'],
+    'detail-type': ['Order Placed', 'Order Cancelled'],
+    detail: {
+      amount: [{ numeric: ['>', 100] }]
+    }
+  }),
+  eventBusName: eventBus.name,
+  tags
+})
+
+// Lambda target
+const ruleTarget = new eventbridge.Target({
+  name: createResourceName('process-orders'),
+  rule: orderRule.name,
+  eventBusName: eventBus.name,
+  arn: orderProcessor.arn,
+  retryPolicy: {
+    maximumRetryAttempts: 2,
+    maximumEventAge: 3600 // 1 hour
+  },
+  deadLetterConfig: {
+    arn: dlqQueue.arn
+  }
+})
+
+// SNS target with input transformation
+const snsTarget = new eventbridge.Target({
+  name: createResourceName('notify-orders'),
+  rule: orderRule.name,
+  eventBusName: eventBus.name,
+  arn: notificationTopic.arn,
+  inputTransformer: {
+    inputPaths: {
+      orderId: '$.detail.orderId',
+      amount: '$.detail.amount',
+      customer: '$.detail.customerEmail'
+    },
+    inputTemplate: '"Order <orderId> for $<amount> placed by <customer>"'
+  }
+})
+
+// Lambda with EventBridge trigger
+const eventProcessor = new Lambda({
+  name: createResourceName('event-processor'),
+  fn: { runtime: 'nodejs18.x', dir: resolve('./event-processor') },
+  eventSources: [{
+    name: 'eventbridge',
+    eventBusName: eventBus.name,
+    pattern: {
+      source: ['custom.app'],
+      'detail-type': ['User Action']
+    }
+  }],
+  tags
+})
+```
+
+### CloudWatch
+
+```javascript
+const { aws: { cloudwatch } } = require('@cloudlessopenlabs/pulumix')
+
+// Custom metric
+const errorMetric = new cloudwatch.Metric({
+  name: createResourceName('api-errors'),
+  namespace: 'MyApp/API',
+  dimensions: { Environment: ENV, Service: 'UserAPI' },
+  unit: 'Count',
+  value: 1
+})
+
+// Metric alarm
+const highErrorAlarm = new cloudwatch.Alarm({
+  name: createResourceName('high-error-rate'),
+  comparisonOperator: 'GreaterThanThreshold',
+  evaluationPeriods: 2,
+  metricName: 'Errors',
+  namespace: 'AWS/Lambda',
+  period: 300, // 5 minutes
+  statistic: 'Sum',
+  threshold: 10,
+  actionsEnabled: true,
+  alarmActions: [alertTopic.arn],
+  dimensions: {
+    FunctionName: apiLambda.name
+  },
+  treatMissingData: 'notBreaching',
+  tags
+})
+
+// Log group with retention
+const logGroup = new cloudwatch.LogGroup({
+  name: `/aws/lambda/${lambda.name}`,
+  retentionInDays: 7,
+  tags
+})
+
+// Metric filter on logs
+const errorFilter = new cloudwatch.MetricFilter({
+  name: createResourceName('error-filter'),
+  logGroupName: logGroup.name,
+  pattern: '[timestamp, level = ERROR, ...]',
+  metricTransformation: {
+    name: 'ErrorCount',
+    namespace: 'MyApp/Logs',
+    value: '1',
+    defaultValue: 0
+  }
+})
+
+// Dashboard
+const dashboard = new cloudwatch.Dashboard({
+  name: createResourceName('api-dashboard'),
+  dashboardBody: JSON.stringify({
+    widgets: [{
+      type: 'metric',
+      properties: {
+        metrics: [
+          ['AWS/Lambda', 'Invocations', { stat: 'Sum' }],
+          ['.', 'Errors', { stat: 'Sum' }],
+          ['.', 'Duration', { stat: 'Average' }]
+        ],
+        period: 300,
+        stat: 'Average',
+        region: aws.config.region,
+        title: 'Lambda Performance'
+      }
+    }]
+  }),
   tags
 })
 ```
@@ -868,6 +1423,41 @@ const config = unwrap((async () => {
 })())
 ```
 
+### Secrets Manager
+
+```javascript
+// Read secret value
+const dbPassword = unwrap((async () => {
+  const { data } = await Secret.get('rds-password')
+  return data.password
+})())
+
+// Using pre-created secrets with Aurora
+const aurora = new rds.Aurora({
+  name: PROJECT,
+  engine: 'postgresql',
+  auth: {
+    secretId: 'db-credentials-prod' // Must be created manually in AWS Console
+  },
+  // ... other config
+})
+
+// Multiple secrets
+const apiKeys = unwrap((async () => {
+  const [stripe, twilio] = await Promise.all([
+    Secret.get('stripe-keys'),
+    Secret.get('twilio-keys')
+  ])
+  return {
+    STRIPE_SECRET: stripe.data.secret_key,
+    TWILIO_AUTH: twilio.data.auth_token
+  }
+})())
+
+// Note: Always create secrets manually in AWS Console for security
+// Never create secrets through Pulumi to avoid exposing them in state files
+```
+
 ### State Versioning and Rollback
 ```javascript
 // Store state with versioning
@@ -908,6 +1498,204 @@ const getStateDiff = (oldState, newState) => {
   })
   return { added, removed, modified }
 }
+```
+
+## Additional Services
+
+### Route53 (DNS)
+
+```javascript
+const { aws: { route53 } } = require('@cloudlessopenlabs/pulumix')
+
+// Hosted zone for domain
+const hostedZone = new route53.HostedZone({
+  name: 'example.com',
+  comment: 'Managed by Pulumi',
+  tags
+})
+
+// A record for load balancer
+const wwwRecord = new route53.Record({
+  name: 'www',
+  zoneId: hostedZone.id,
+  type: 'A',
+  aliases: [{
+    name: alb.dnsName,
+    zoneId: alb.zoneId,
+    evaluateTargetHealth: true
+  }],
+  ttl: 300
+})
+
+// CNAME record
+const apiRecord = new route53.Record({
+  name: 'api',
+  zoneId: hostedZone.id,
+  type: 'CNAME',
+  records: [apiGateway.domainName],
+  ttl: 300
+})
+```
+
+### SES (Simple Email Service)
+
+```javascript
+const { aws: { ses } } = require('@cloudlessopenlabs/pulumix')
+
+// Verify domain
+const emailDomain = new ses.DomainIdentity({
+  domain: 'mail.example.com'
+})
+
+// Email template
+const welcomeTemplate = new ses.Template({
+  name: 'welcome-email',
+  subject: 'Welcome to {{appName}}!',
+  html: '<h1>Welcome {{name}}!</h1><p>Thanks for joining {{appName}}.</p>',
+  text: 'Welcome {{name}}! Thanks for joining {{appName}}.'
+})
+
+// Configuration set for tracking
+const configSet = new ses.ConfigurationSet({
+  name: createResourceName('email-tracking'),
+  reputationTrackingEnabled: true,
+  eventDestination: {
+    name: 'sns-destination',
+    enabled: true,
+    snsDestination: {
+      topicArn: emailEventsTopic.arn
+    },
+    matchingEventTypes: ['bounce', 'complaint', 'delivery', 'reject']
+  }
+})
+
+// Lambda to send emails
+const emailSender = new Lambda({
+  name: createResourceName('email-sender'),
+  fn: { runtime: 'nodejs18.x', dir: resolve('./email-sender') },
+  policies: [{
+    name: 'ses-send',
+    policy: JSON.stringify({
+      Version: '2012-10-17',
+      Statement: [{
+        Effect: 'Allow',
+        Action: ['ses:SendEmail', 'ses:SendTemplatedEmail'],
+        Resource: '*'
+      }]
+    })
+  }],
+  tags
+})
+```
+
+### Step Functions
+
+```javascript
+const { aws: { stepfunctions } } = require('@cloudlessopenlabs/pulumix')
+
+// State machine definition
+const stateMachine = new stepfunctions.StateMachine({
+  name: createResourceName('order-workflow'),
+  definition: JSON.stringify({
+    Comment: 'Order processing workflow',
+    StartAt: 'ValidateOrder',
+    States: {
+      ValidateOrder: {
+        Type: 'Task',
+        Resource: validateLambda.arn,
+        Next: 'CheckInventory'
+      },
+      CheckInventory: {
+        Type: 'Task',
+        Resource: inventoryLambda.arn,
+        Next: 'ProcessPayment',
+        Catch: [{
+          ErrorEquals: ['OutOfStock'],
+          Next: 'NotifyOutOfStock'
+        }]
+      },
+      ProcessPayment: {
+        Type: 'Task',
+        Resource: paymentLambda.arn,
+        End: true,
+        Retry: [{
+          ErrorEquals: ['States.TaskFailed'],
+          IntervalSeconds: 2,
+          MaxAttempts: 3,
+          BackoffRate: 2
+        }]
+      },
+      NotifyOutOfStock: {
+        Type: 'Task',
+        Resource: notifyLambda.arn,
+        End: true
+      }
+    }
+  }),
+  roleArn: stepFunctionRole.arn,
+  type: 'EXPRESS', // or 'STANDARD'
+  loggingConfiguration: {
+    level: 'ALL',
+    includeExecutionData: true,
+    destinations: [{
+      cloudWatchLogsLogGroup: {
+        logGroupArn: stepFunctionLogGroup.arn
+      }
+    }]
+  },
+  tags
+})
+```
+
+### ECR (Elastic Container Registry)
+
+```javascript
+const { aws: { ecr } } = require('@cloudlessopenlabs/pulumix')
+
+// Container registry
+const registry = new ecr.Repository({
+  name: createResourceName('app'),
+  imageScanningConfiguration: {
+    scanOnPush: true
+  },
+  imageTagMutability: 'MUTABLE',
+  lifecyclePolicy: {
+    rules: [{
+      rulePriority: 1,
+      description: 'Keep last 10 images',
+      selection: {
+        tagStatus: 'any',
+        countType: 'imageCountMoreThan',
+        countNumber: 10
+      },
+      action: {
+        type: 'expire'
+      }
+    }]
+  },
+  tags
+})
+
+// Build and push image
+const image = new awsx.ecr.Image('app-image', {
+  repositoryUrl: registry.repositoryUrl,
+  path: './docker-app',
+  args: {
+    NODE_ENV: 'production'
+  }
+})
+
+// Use in ECS or Lambda
+const containerLambda = new Lambda({
+  name: createResourceName('container-app'),
+  fn: {
+    type: 'image',
+    imageUri: image.imageUri
+  },
+  timeout: 900,
+  memorySize: 2048,
+  tags
+})
 ```
 
 ## Common Patterns
