@@ -1486,6 +1486,74 @@ if (fieldResolvers && fieldResolvers.length) {
 }
 ```
 
+# How to create a new Pulumi project
+
+1. Confirm the name. The name can only contain alphanumeric characters and dashes and must be lowercase. This name will almost always be the root directory's name.
+2. Confirm the short high-level project description. Auto-generate it based on the current context if possible and simply prompt the user to confirm or adjust.
+3. Confirm the AWS S3 bucket name. We need this information to know where to maintain the Pulumi checkpoint files.
+4. Confirm the AWS region (default `ap-southeast-2`).
+5. Confirm the production AWS account ID.
+6. Create a `Pulumi.yaml` file in the project's root as follows:
+```yaml
+name: <PROJECT_NAME>
+runtime: nodejs
+description: <SHORT_HIGH_LEVEL_PROJECT_DESCRIPTION>
+backend:
+  url: s3://<PULUMI_CHECKPOINT_BUCKET_NAME>
+```
+
+Replace the following tokens as follows:
+- `<PROJECT_NAME>` is the project name defined in step 1.
+- `<SHORT_HIGH_LEVEL_PROJECT_DESCRIPTION>` is the short high-level project description defined in step 2.
+- `<PULUMI_CHECKPOINT_BUCKET_NAME>` is the bucket name defined in step 3.
+
+7. Create a new `Pulumi.<PROJECT_NAME>.prod.yaml` (where `<PROJECT_NAME>` is the project name defined in step 1) in the project's root as follows: 
+```yaml
+config:
+  aws:region: <AWS_REGION>
+  aws:allowedAccountIds:
+  - "<AWS_ACCOUNT_ID>"
+```
+
+Replace the following tokens as follows:
+- `<AWS_REGION>` is the AWS region defined in step 4.
+- `<AWS_ACCOUNT_ID>` is the production AWS account ID defined in step 5. **IMPORTANT: As you can see in the YAML template above, this value must be wrapped in double quotes. Otherwise, account IDs that start with 0 would lose that leading 0.**
+
+8. Update the `package.json` (or create it if it does not exist yet) and set its properties as follows:
+  1. `name` is the project name defined in step 1.
+  2. `description` is the short high-level project description defined in step 2.
+  3. `scripts` is set up like this template (replace all occurrences of `PROJECT_NAME` with the project name defined in step 1):
+  ```json
+  {
+    "scripts": {
+        "tag": "func() { git add --all; git commit -am \"deploy to $1\"; git tag -a $(date -u +%Y%m%d-%H%M%S-$1) -m $(date -u +%Y%m%d-%H%M%S-$1); }; func",
+        "up": "func() { export PULUMI_CONFIG_PASSPHRASE=;pulumi up -s PROJECT_NAME.$1 -y;[ $? == 0 ] && npm run tag $1; }; func",
+        "prev": "func() { export PULUMI_CONFIG_PASSPHRASE=;pulumi preview -s PROJECT_NAME.$1; }; func",
+        "out": "func() { export PULUMI_CONFIG_PASSPHRASE=;pulumi stack output -s PROJECT_NAME.$1 --json; }; func",
+        "refresh": "func() { export PULUMI_CONFIG_PASSPHRASE=;pulumi refresh -s PROJECT_NAME.$1 -y; }; func",
+        "cancel": "func() { export PULUMI_CONFIG_PASSPHRASE=;pulumi cancel -s PROJECT_NAME.$1 -y; }; func",
+        "blast": "func() { export PULUMI_CONFIG_PASSPHRASE=;pulumi destroy -s PROJECT_NAME.$1; }; func",
+        "clean": "func() { cp Pulumi.PROJECT_NAME.$1.yaml Pulumi.PROJECT_NAME.$1.backup.yaml; export PULUMI_CONFIG_PASSPHRASE=;pulumi stack rm PROJECT_NAME.$1; cp Pulumi.PROJECT_NAME.$1.backup.yaml Pulumi.PROJECT_NAME.$1.yaml; rm -rf Pulumi.PROJECT_NAME.$1.backup.yaml; }; func",
+        "import": "func() { export PULUMI_CONFIG_PASSPHRASE=;pulumi stack export -s PROJECT_NAME.$1 > stack.json; }; func",
+        "export": "func() { export PULUMI_CONFIG_PASSPHRASE=;pulumi stack import -s PROJECT_NAME.$1 --file stack.json; }; func",
+        "rm_pending_ops": "func() { node -e \"require('fs').writeFileSync('./stack.json',JSON.stringify((()=>{const s=require('./stack.json');delete(s.deployment.pending_operations);return s;})(), null, '  '));\"; }; func",
+        "unlock": "func() { npm run import $1;npm run rm_pending_ops;npm run export $1;rm -rf ./stack.json; }; func",
+        "dev": "TZ=UTC NODE_ENV=dev node index.js",
+        "lint": "eslint index.js src/ test/ app/ app_ip_logger/ --fix",
+        "push": "git push --follow-tags origin master",
+        "push:npm": "git push --follow-tags origin master && npm publish",
+        "rls": "standard-version --release-as",
+        "start": "TZ=UTC NODE_ENV=production node index.js",
+        "test": "mocha --exit",
+        "v": "node -e \"console.log(require('./package.json').version)\""
+    }
+  }
+  ```
+
+9. Install `@cloudlessopenlabs/pulumix`: `npm i @cloudlessopenlabs/pulumix`
+10. Create an empty `index.js` file that will contain the code to provision the Pulumi stack.
+11. Optionally, if an app is part of the project, create an empty `app` directory that will contain the app project.
+
 # Annex
 ## `AppSyncLambda.js`
 
@@ -1796,4 +1864,85 @@ module.exports = {
   },
   isGitError
 }
+```
+
+## Basic App `Dockerfile` and `.gitignore` examples
+### NodeJS project
+
+> Full AWS Docker images list at https://hub.docker.com/r/amazon/aws-lambda-nodejs
+
+**.gitignore:**
+
+```
+node_modules
+.git
+*.log
+Dockerfile
+*.md
+tests/
+```
+**Dockerfile**
+
+```Dockerfile
+FROM amazon/aws-lambda-nodejs:20.2025.04.26.12-arm64
+ARG FUNCTION_DIR="/var/task"
+ARG GITHUB_ACCESS_TOKEN
+ARG HELLO_WORLD
+
+ENV HELLO_WORLD=$HELLO_WORLD
+
+# Create function directory
+RUN mkdir -p ${FUNCTION_DIR}
+
+# Setup access to the private GitHub package
+RUN echo "//npm.pkg.github.com/:_authToken=$GITHUB_ACCESS_TOKEN" >> ~/.npmrc
+COPY .npmrc ${FUNCTION_DIR}
+
+# Install all dependencies
+COPY package*.json ${FUNCTION_DIR}
+RUN npm install --only=prod --prefix ${FUNCTION_DIR}
+
+# Copy app files
+COPY . ${FUNCTION_DIR}
+
+# Set the CMD to your handler (could also be done as a parameter override outside of the Dockerfile)
+CMD [ "index.handler" ]
+```
+
+### Python project
+
+> Full AWS Docker images list at https://hub.docker.com/r/amazon/aws-lambda-python
+
+**.gitignore:**
+
+```
+Dockerfile
+README.md
+LICENSE
+.env
+.git
+*.log
+*.md
+tests/
+```
+**Dockerfile**
+
+```Dockerfile
+FROM amazon/aws-lambda-python:3.10
+ARG GITHUB_ACCESS_TOKEN
+ARG HELLO_WORLD
+
+ENV HELLO_WORLD=$HELLO_WORLD
+
+COPY prod-requirements.txt  .
+RUN  pip3 install -r prod-requirements.txt --target "${LAMBDA_TASK_ROOT}"
+
+# Fix scikit_learn bug. Without this env var, scikit_learn throws "cannot allocate memory in static TLS block"
+ENV LD_PRELOAD "/var/task/sklearn/__check_build/../../scikit_learn.libs/libgomp-d22c30c5.so.1.0.0" 
+
+# Copy app files
+COPY src/app/. ${LAMBDA_TASK_ROOT}
+
+# Set the CMD to your handler (could also be done as a parameter override outside of the Dockerfile)
+CMD [ "main.handler" ]
 ```
