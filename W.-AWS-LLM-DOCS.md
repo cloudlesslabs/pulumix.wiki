@@ -45,6 +45,29 @@ const config = pulumi.all([
   endpoint,
   vpcId
 }))
+
+// ✅ Direct async in pulumi.all().apply() - alternative pattern
+const asyncData = pulumi.all([
+  (async () => {
+    const { data } = await Secret.get('github-token')
+    return data.github_access_token
+  })(),
+  storageStack.getOutput('dockerArgs'),
+  vpc.id
+]).apply(([token, dockerArgs, vpcId]) => ({
+  token,
+  dockerArgs,
+  vpcId
+}))
+
+// ✅ Array destructuring with Promise.all inside unwrap
+const secrets = unwrap((async () => {
+  const [{ data: { secret_key } }, { data: { public_key } }] = await Promise.all([
+    Secret.get('stripe_secret_key'), 
+    Secret.get('stripe_public_key')
+  ])
+  return { STRIPE_SECRET_KEY: secret_key, STRIPE_PUBLIC_KEY: public_key }
+})())
 ```
 
 ## Core Patterns
@@ -172,6 +195,97 @@ const dynamicSg = new SecurityGroup({
 ```
 
 ### VPC Endpoints with Route Table Configuration
+
+#### Complete VPC Endpoints Setup (Gateway + Interface)
+```javascript
+// Complex pattern using pulumi.all() with subnet arrays
+const vpcEndpoints = pulumi.all(vpc.privateSubnets).apply(privateSubnets => {
+  // 1. Create S3 Gateway endpoint with route tables
+  const routeTableIds = pulumi.all(privateSubnets.map(ps => 
+    aws.ec2.getRouteTable({ subnetId: ps.id })
+  )).apply(routeTables => routeTables.map(rt => rt.routeTableId))
+  
+  const s3GatewayEndpoint = new aws.ec2.VpcEndpoint('s3-gateway-endpoint', {
+    vpcId: vpc.id,
+    serviceName: `com.amazonaws.${aws.config.region}.s3`,
+    routeTableIds: routeTableIds,
+    vpcEndpointType: 'Gateway', // IMPORTANT: "Gateway" for S3
+    policy: JSON.stringify({
+      Version: '2012-10-17',
+      Statement: [{
+        Effect: 'Allow',
+        Principal: '*',
+        Action: '*',
+        Resource: '*'
+      }]
+    }),
+    tags: {
+      ...tags,
+      Name: `${PROJECT}-s3-vpc-gateway-endpoint`
+    }
+  })
+
+  // 2. Create security group for HTTPS access from private subnets
+  const httpsAccessSg = new SecurityGroup({ 
+    name: `${PROJECT}-endpoint-sg`,
+    description: `HTTPS access to VPC endpoints from private subnets`,
+    vpcId: vpc.id,
+    ingress: privateSubnets.map(ps => ({
+      protocol: 'tcp',
+      fromPort: 443,
+      toPort: 443,
+      cidrBlocks: [ps.cidrBlock]
+    })),
+    egress: [{
+      protocol: '-1',
+      fromPort: 0,
+      toPort: 0,
+      cidrBlocks: ['0.0.0.0/0']
+    }],
+    protect: false,
+    tags
+  })
+  
+  // 3. Helper to create Interface endpoints
+  const createInterfaceEndpoint = (name, service, subnetIds, securityGroupIds) => {
+    return new aws.ec2.VpcEndpoint(name, {
+      vpcId: vpc.id,
+      subnetIds,
+      serviceName: `com.amazonaws.${aws.config.region}.${service}`,
+      vpcEndpointType: 'Interface',
+      privateDnsEnabled: true,
+      securityGroupIds,
+      tags: {
+        ...tags,
+        Name: name
+      }
+    })
+  }
+  
+  // 4. Create required endpoints
+  const lambdaEndpoint = createInterfaceEndpoint(
+    `${PROJECT}-lambda-vpc-endpoint`, 
+    'lambda', 
+    privateSubnets.map(x => x.id),
+    [httpsAccessSg.id]
+  )
+  
+  // Required for SSM Session Manager on EC2
+  const ssmEndpoints = {
+    ssm: createInterfaceEndpoint(`${PROJECT}-ssm-vpc-endpoint`, 'ssm', [privateSubnets[0].id], [httpsAccessSg.id]),
+    ec2Messages: createInterfaceEndpoint(`${PROJECT}-ec2messages-vpc-endpoint`, 'ec2messages', [privateSubnets[0].id], [httpsAccessSg.id]),
+    ssmMessages: createInterfaceEndpoint(`${PROJECT}-ssmmessages-vpc-endpoint`, 'ssmmessages', [privateSubnets[0].id], [httpsAccessSg.id])
+  }
+  
+  return {
+    s3Gateway: s3GatewayEndpoint,
+    lambda: { endpoint: lambdaEndpoint, sg: httpsAccessSg },
+    ssm: ssmEndpoints
+  }
+})
+```
+
+#### Simple VPC Endpoints Pattern
 ```javascript
 // Get route tables for private subnets
 const routeTableIds = pulumi.all(vpc.privateSubnets).apply(async subnets => {
@@ -241,7 +355,8 @@ const lambda = new Lambda({
   },
   vpcConfig: {
     subnetIds: vpc.privateSubnets.apply(subnets => subnets.map(s => s.id)),
-    securityGroupIds: [sg.id]
+    securityGroupIds: [sg.id],
+    allResponsesAllowed: true // Allow Lambda to respond even if in private subnet
   },
   policies: [{
     name: 'db-access',
@@ -327,6 +442,21 @@ const singletonLambda = new Lambda({
 
 ### Aurora PostgreSQL with RDS Proxy
 ```javascript
+// Security group for Aurora access
+const auroraAccessSg = new SecurityGroup({ 
+  name: `${PROJECT}-aurora-access`,
+  description: `Access to Aurora cluster ${PROJECT}`,
+  vpcId: vpc.id,
+  egress: [{
+    protocol: '-1',
+    fromPort: 0,
+    toPort: 0,
+    cidrBlocks: ['0.0.0.0/0']
+  }],
+  protect: false,
+  tags
+})
+
 const aurora = new rds.Aurora({
   name: PROJECT,
   engine: 'postgresql',
@@ -339,7 +469,24 @@ const aurora = new rds.Aurora({
   instanceNbr: 1,
   instanceSize: 'db.t4g.medium',
   vpcId: vpc.id,
-  subnetIds: vpc.isolatedSubnets.apply(subnets => subnets.map(s => s.id)),
+  subnetIds: vpc.privateSubnets.apply(subnets => subnets.map(s => s.id)),
+  ingress: [
+    { 
+      protocol: 'tcp', 
+      fromPort: 5432, 
+      toPort: 5432, 
+      securityGroups: [bastionSg.id], 
+      description: 'Bastion host access' 
+    },
+    { 
+      protocol: 'tcp', 
+      fromPort: 5432, 
+      toPort: 5432, 
+      securityGroups: [auroraAccessSg.id], 
+      description: 'Lambda access to RDS',
+      rds: false // Important: Set to false for non-RDS security groups
+    }
+  ],
   proxy: {
     enabled: true,
     iam: true, // Force IAM authentication
@@ -349,7 +496,7 @@ const aurora = new rds.Aurora({
   protect: true,
   tags
 })
-// Outputs: aurora.endpoint, aurora.proxy.endpoint, aurora.arn, aurora.clusterResourceId
+// Outputs: aurora.endpoint, aurora.proxy.endpoint (or aurora.proxyEnpoint), aurora.arn, aurora.clusterResourceId
 ```
 
 ## Website Hosting
@@ -679,6 +826,17 @@ const state = unwrap((async () => {
   return data
 })())
 
+// Direct usage in pulumi.all() without unwrap
+const config = pulumi.all([
+  Parameter.get({ name: API_STACK_STATE, json: true, version: REVERT_VERSION }),
+  Parameter.get({ name: APPSYNC_API_PROJECTS_PARAMETER_NAME, json: true })
+]).apply(([lastState, apiProjectState]) => {
+  // Use the parameter values directly
+  const latestApiStacks = lastState?.value?.lambdas?.data || []
+  const apiProjectNames = apiProjectState?.value || []
+  return { latestApiStacks, apiProjectNames }
+})
+
 // Create or update parameter
 const param = new Parameter({
   name: createResourceName('config'),
@@ -792,6 +950,10 @@ const authserverStack = getStack({ project: 'authserver', ...STACK_META })
 const vpc = networkStack.getOutput('vpc')
 const dbConfig = storageStack.getOutput('dbConfig')
 const userPool = authserverStack.getOutput('user_pool')
+
+// Access nested stack outputs
+const proxyArn = storageStack.getOutput('aurora').proxy.arn
+const proxyEndpoint = storageStack.getOutput('aurora').proxy.endpoint
 
 const appLambda = new Lambda({
   name: createResourceName('app'),
@@ -962,11 +1124,22 @@ const name = createResourceName('api')
 const websiteName = createResourceName('app', { prefix: 'web-' })
 // Output: 'web-myproject-dev-app'
 
-// Complex naming patterns
+// With null as first argument and options
 const resourceName = createResourceName(null, { 
-  prefix: 'goanna-',
+  prefix: 'goanna-'
+})
+// Output: 'goanna-myproject-dev'
+
+// No arguments - uses project name only
+const defaultName = createResourceName()
+// Output: 'myproject-dev'
+
+// Complex naming patterns
+const timestampedName = createResourceName('resource', { 
+  prefix: 'temp-',
   suffix: `-${Date.now()}`
 })
+// Output: 'temp-myproject-dev-resource-1234567890'
 ```
 
 ### Helper Utilities
@@ -1006,6 +1179,28 @@ const snsPolicy = pulumi.output(topic.arn).apply(arn =>
         Resource: arn
       }]
     })
+  })
+)
+
+// Policy from cross-stack output
+const invoke_fetch_lambda_policy_name = createResourceName('fetch-lambda') 
+const invoke_fetch_lambda_policy = fetchStack.getOutput('lambda').arn.apply(arn => 
+  new aws.iam.Policy(invoke_fetch_lambda_policy_name, {
+    name: invoke_fetch_lambda_policy_name,
+    description: 'IAM policy for invoking fetch lambda',
+    path: '/',
+    policy: JSON.stringify({
+      Version: '2012-10-17',
+      Statement: [{
+        Action: ['lambda:InvokeFunction'],
+        Resource: arn,
+        Effect: 'Allow'
+      }]
+    }),
+    tags: {
+      ...tags,
+      Name: invoke_fetch_lambda_policy_name
+    }
   })
 )
 
@@ -1106,4 +1301,499 @@ const lambda = new Lambda({
   name: createResourceName('processor'),
   tags: createTags('Lambda', { Team: 'DataEngineering' })
 })
+```
+
+## GraphQL Schema Stitching with AppSync
+
+### Using graphql-schemax for Schema Management
+```javascript
+// Example schemax definition (./app/schemax.js)
+const Message = { message: 'String' }
+
+const Page = type => ({
+  count: 'Int',
+  data: `[${type}]`,
+  version: 'ID!'
+})
+
+const phone = {
+  code: 'Int!',
+  number: 'Float!'
+}
+
+const schemax = {
+  ignoreRules: ['Unknown directive'],
+  defs: [
+    'type Organization', {
+      id: 'ID!',
+      plan: ['free', 'premium', 'organization'],
+      plan_purchase_date: 'String',
+      plan_expiry_date: 'String',
+      plan_history: '[Plan]',
+      plan_auto_renew: 'Boolean',
+      go_weather_credit: 'Float',
+    },
+    'type Plan', {
+      plan: ['free', 'premium', 'organization'],
+      plan_purchase_date: 'String',
+      plan_expiry_date: 'String'
+    },
+    'type User', {
+      id: 'String!',
+      auth_id: 'String!',
+      stripe_customer_id: 'ID',
+      first_name: 'String',
+      last_name: 'String',
+      email: 'String!',
+      phone: { ':': phone },
+      username: 'String!',
+      metadata: 'String',
+      default_tower_id: 'ID',
+      create_date: 'String!',
+      organizations: '[Organization]'
+    },
+    'type Query @aws_cognito_user_pools', {
+      users: { 
+        me: 'Boolean',
+        where: { id: 'ID', auth_id: 'ID' }, 
+        sort: { dir: ['asc', 'desc'] }, 
+        limit: 'Int', 
+        ':': Page`User`
+      },
+      all_users: { ':': '[UserReport]' }
+    },
+    'type Mutation @aws_cognito_user_pools', {
+      user_update: { 
+        first_name: 'String', 
+        last_name: 'String', 
+        phone, 
+        default_tower_id: 'ID',
+        plan_auto_renew: 'Boolean',
+        metadata: 'String',
+        ':': { ...Message, data: 'User' }
+      }
+    }
+  ]
+}
+
+// Field resolvers for nested types
+const fieldResolvers = [{ 
+  type: 'User',
+  field: 'organizations',
+  operation: 'BatchInvoke' // 'Invoke' (default) or 'BatchInvoke'
+}]
+
+module.exports = { schemax, fieldResolvers }
+```
+
+### AppSyncLambda Class for Domain-Driven GraphQL APIs
+
+> `AppSyncLambda.js` details in the Annex.
+
+```javascript
+const { AppSyncLambda } = require('./AppSyncLambda')
+const { unwrap } = require('@cloudlessopenlabs/pulumix')
+const { Schemax } = require('graphql-schemax')
+const { schemax, fieldResolvers } = require('./app/schemax')
+
+// Lambda that serves as AppSync resolver with schema registration
+const lambda = pulumi.all([
+  get_stripe_secret(STRIPE_SECRET_NAME, STRIPE_PUBLIC_KEY_SECRET_NAME), 
+  storageStack.getOutput('dockerArgs'),
+  fetchStack.getOutput('lambda').arn
+]).apply(([secret_key, args, fetch_lambda_arn]) => {
+  const dockerArgs = {
+    ...args,
+    ...secret_key,
+    FETCH_LAMBDA_ARN: fetch_lambda_arn
+  }
+  
+  return new AppSyncLambda({
+    api: 'user', // API name for analytics
+    project: PROJ, // Pulumi project name
+    env: ENV, // Environment (dev, prod, etc.)
+    dir: join(__dirname, './app'), // Docker project directory
+    timeout: 300,
+    memorySize: 128,
+    publish: process.env.PUBLISH == 'publish', // Publish new version
+    schemax, // GraphQL schema definition
+    fieldResolvers, // Custom field resolvers
+    dbAccess: {
+      toggle: true,
+      securityGroupId: storageStack.getOutput('dbConfig').sgId,
+      rdsArn: storageStack.getOutput('dbConfig').arn,
+      rdsResourceId: storageStack.getOutput('dbConfig').rdsResourceId
+    },
+    vpcConfig: {
+      id: vpc.id,
+      subnets: vpc.privateSubnets
+    },
+    environment: {
+      LOG_LEVEL: 'WARN',
+      LOG_INTERVAL_IN_MIN: 240
+    },
+    dockerArgs,
+    appSyncProjectsParameterName: APPSYNC_API_PROJECTS_PARAMETER_NAME,
+    logGroupsParameterName: LOG_GROUPS_PARAMETER_NAME,
+    gitHubTokenSecretName: GITHUB_TOKEN_SECRET_NAME,
+    schedule: 'rate(10 minutes)',
+    policies: [invoke_fetch_lambda_policy]
+  })
+})
+```
+
+### Complete AppSync API with Multiple Lambda Resolvers
+```javascript
+// In the main AppSync stack
+const { dataSource, resolvers } = appSync.createDataSourceResolvers({
+  name: resolverName,
+  api: {
+    id: graphql.id,
+    roleArn: graphql.role.arn
+  },
+  schema: {
+    value: lambdaSchema,
+    includes: ['Query', 'Mutation', 'Subscription'] // Auto-create resolvers for these types
+  },
+  functionArn: aliasArn,
+  maxBatchSize: 500,
+  tags
+})
+
+// Add custom field resolvers
+if (fieldResolvers && fieldResolvers.length) {
+  for (const fieldResolver of fieldResolvers) {
+    if (fieldResolver && fieldResolver.type && fieldResolver.field) {
+      const resolver = new appSync.Resolver({
+        name: `${apiStack.name}-${fieldResolver.type}-${fieldResolver.field}-${ENV}`,
+        api: {
+          id: graphql.id,
+          roleArn: graphql.role.arn
+        },
+        type: fieldResolver.type,
+        field: fieldResolver.field,
+        dataSource,
+        mappingTemplate: {
+          operation: fieldResolver.operation == 'BatchInvoke' ? 'BatchInvoke' : 'Invoke',
+          payload: { field: fieldResolver.field }
+        },
+        maxBatchSize: 500,
+        tags
+      })
+      resolvers.push(resolver)
+    }
+  }
+}
+```
+
+# Annex
+## `AppSyncLambda.js`
+
+**AppSyncLambda.js**
+```js
+const pulumi = require('@pulumi/pulumi')
+const { Schemax } = require('graphql-schemax')
+const { unwrap, aws: { 
+  Lambda,
+  Secret, 
+  rds:{ policy: { createConnectPolicy } },
+  ssm: { Parameter }
+} } = require('@cloudlessopenlabs/pulumix')
+const { compress } = require('shrink-string')
+const git = require('./git')
+
+class AppSyncLambda extends Lambda {
+  /**
+   * 
+   * @param {String}        api               API name (e.g., 'user')
+   * @param {String}        project             Pulumi project name (e.g., 'workloads-api-user'). This is just a Pulumi convention to name resources using this name as a prefix.
+   * @param {String}        env               e.g., 'prod' or 'dev'.
+   * @param {String}        dir               Path to the Docker project.
+   * @param {String}        schedule            e.g., 'rate(1 minute)'
+   * @param {Object}        vpcConfig
+   * @param {Output<String>}      .id
+   * @param {Output<[String]>}    .subnetIds
+   * @param {Output<[Subnet]>}    .subnets
+   * @param {Object}        dbAccess      
+   * @param {Boolean}         .toggle           Default true.
+   * @param {Output<String>}      .securityGroupId      Security group that grants access to the DB
+   * @param {Output<String>}      .rdsArn           RDS ARN of the cluster or the RDS proxy. This is used to create a User ARN for the lambda so it is allowed to executes SQL queries against that RDS cluster, instance or proxy.
+   * @param {Output<String>}      .rdsResourceId        Required if you're connecting directly to RDS without the RDS proxy
+   * @param {Output<Object>}    dockerArgs
+   * @param {Output<String>}      .DB_HOST
+   * @param {Output<String>}      .DB_NAME
+   * @param {Output<String>}      .DB_PORT
+   * @param {Output<String>}      .DB_REGION
+   * @param {Output<String>}      .DB_USERNAME
+   * @param {String}        logGroupsParameterName      AWS Parameter Store variable that stores all the CloudWatch log groups that must be monitored.
+   * @param {String}        appSyncProjectsParameterName  AWS Parameter Store variable that stores all the Pulumi projects that host a GraphQL domain API.
+   * @param {String}        gitHubTokenSecretName     AWS Secret Manager variable name. This variable stores the GitHub token used to install GitHub private NPM packages in the Lambda.
+   * @param {Number}        timeout             Default 5 (sec) 
+   * @param {Number}        memorySize            Default 128 (MB)
+   * @param {Boolean}       publish       
+   * @param {Object}        tags        
+   * @param {Object}        schemax             Please refer to the graphql-schemax constructor doc: https://www.npmjs.com/package/graphql-schemax#constructor
+   * @param {[Object]}      fieldResolvers[]        Array of fields that must need to be explicitly resolved.
+   * @param {String}          .type           e.g., 'Tower'
+   * @param {String}          .field            e.g., 'devices'
+   * @param {[Output<Policies>]}  policies
+   *
+   * @return {Output<Lambda>}   lambda
+   * @return {Output<String>}     .id
+   * @return {Output<String>}     .name
+   * @return {Output<String>}     .arn
+   * @return {Output<Object>}     ...           
+   * @return {Output<Role>}     .role
+   * @return {Output<LogGroup>}   .logGroup
+   * @return {Object}         .schedule
+   * @return {Output<EventRule>}      .eventRule            
+   * @return {Output<EventTarget>}    .eventTarget
+   * @return {Output<Permission>}     .permission
+   * @return {Output<Parameter>}    .parameterStore
+   */
+  constructor({ api, environment, schedule, project, env, dir, vpcConfig, dbAccess, dockerArgs:_dockerArgs, logGroupsParameterName, appSyncProjectsParameterName, gitHubTokenSecretName, timeout=5, memorySize=128, publish, tags:_tags, schemax, fieldResolvers, policies:_policies }) {
+    if (!api)
+      throw new Error('Missing required \'api\' argument.')
+    if (!project)
+      throw new Error('Missing required \'project\' argument.')
+    if (!env)
+      throw new Error('Missing required \'env\' argument.')
+    if (!dir)
+      throw new Error('Missing required \'env\' argument.')
+    if (!schemax)
+      throw new Error('Missing required \'schemax\' argument.')
+    if (!appSyncProjectsParameterName)
+      throw new Error('Missing required \'appSyncProjectsParameterName\' argument.')
+
+    // Validate the schema
+    const schema = new Schemax(schemax)
+    schema.toString() // The 'toString' validates the schema
+
+    const PROJECT = `${project}-${env}`
+
+    const tags = {
+      ...(_tags||{}),
+      Project: project,
+      Env: env
+    }
+
+    // Gets the GitHub token required to npm install private libraries.
+    const asyncData = pulumi.all([
+      _getGitHubAccessToken(gitHubTokenSecretName), 
+      _dockerArgs,
+      dbAccess?.securityGroupId,
+      dbAccess?.rdsArn,
+      dbAccess?.rdsResourceId||null
+    ]).apply(([{ github_access_token }, __dockerArgs, dbAccessSgId, rdsArn, rdsResourceId]) => {
+      const policies = [...(_policies||[])]
+      const securityGroupIds = []
+      let dockerArgs = {
+        LOG_META: JSON.stringify({ api_name:api }),
+        GITHUB_ACCESS_TOKEN: github_access_token
+      }
+
+      // Get the DB access resources.
+      if (dbAccess && (dbAccess.toggle === undefined || dbAccess.toggle)) {
+        if (!dbAccessSgId)
+          throw new Error('Missing required \'dbAccess.securityGroupId\' argument. This argument is required when \'dbAccess.toggle\' is true.')
+        if (!rdsArn)
+          throw new Error('Missing required \'dbAccess.rdsArn\' argument. This argument is required when \'dbAccess.toggle\' is true.')
+
+        dockerArgs = { ...dockerArgs, ...(__dockerArgs||{}) }
+        securityGroupIds.push(dbAccessSgId)
+        policies.push(createConnectPolicy({ 
+          name:`${project}-${env}-access-rds`, 
+          rdsArn, 
+          resourceId:rdsResourceId 
+        }))
+      }
+
+      return {
+        policies,
+        securityGroupIds,
+        dockerArgs
+      }
+    })
+
+    // Create Lambda
+    super({
+      name: PROJECT,
+      fn: { 
+        dir,
+        args: asyncData.dockerArgs
+      },
+      timeout, 
+      memorySize,
+      environment,
+      eventSources: !schedule ? null : [{
+        name: 'schedule',
+        expression: schedule,
+        payload: {
+          schedule: true
+        }
+      }],
+      vpcConfig: {
+        vpcId: vpcConfig?.id,
+        subnets: vpcConfig?.subnets,
+        subnetIds: vpcConfig?.subnetIds,
+        securityGroupIds: asyncData.securityGroupIds,
+        allResponsesAllowed: true
+      },
+      policies: asyncData.policies,
+      cloudwatch: true,
+      logsRetentionInDays: 7,
+      publish,
+      tags
+    })
+
+    // 1. Creates a new AWS Parameter Store variable called `${PROJECT}` and store the current state into it (if publish mode)
+    // 2. Register the Lambda' log group into the AWS Parameter Store variable called `${logGroupsParameterName}`.
+    const output = pulumi.all([
+      this.logGroup.name,
+      this.version,
+      compress(JSON.stringify(schemax)),
+      Promise.all([git.rev.getHead(), git.remote.getOrigin()]),
+      Parameter.get({ name:PROJECT }),
+      logGroupsParameterName ? Parameter.get({ name:logGroupsParameterName, json:true }) : null,
+      Parameter.get({ name:appSyncProjectsParameterName, json:true })
+    ]).apply(([
+      logGroupName, 
+      version, 
+      compressedSchemax, 
+      [[hashErrors, hash], [originErrors, origin]],
+      projectParam,
+      logGroupsParam,
+      appSyncProjectsParam
+    ]) => {
+      if (!logGroupName)
+        throw new Error('Missing log group name')
+      if (logGroupsParameterName && !logGroupsParam) 
+        throw new Error(`Parameter Store '${logGroupsParameterName}' not found. To fix this, please manually create this AWS Parameter Store via the AWS console.`)
+      if (!appSyncProjectsParam) 
+        throw new Error(`Parameter Store '${appSyncProjectsParameterName}' not found. To fix this, please manually create this AWS Parameter Store via the AWS console.`)
+
+      // Stores the latest stable version
+      let value
+      if (publish) { // Publish a new version
+        if (!version)
+          throw new Error('The lambda output failed to return a \'version\' property.')
+
+        if (hashErrors)
+          console.log(`WARNING: Failed to get the git HEAD short hash. Details: ${(hashErrors[0]||{}).message}`)
+        if (originErrors)
+          console.log(`WARNING: Failed to get the git remote origin. Details: ${(originErrors[0]||{}).message}`)
+
+        value = JSON.stringify({
+          version,
+          git: {
+            origin: origin||'',
+            hash: hash||''
+          },
+          schemax: compressedSchemax,
+          fieldResolvers: fieldResolvers || null
+        })
+      } else { // Get the current version to maintain the status quo
+        if (!projectParam)
+          throw new Error(`Parameter Store '${PROJECT}' not found. To fix this, publish this API first.`)
+        if (!projectParam.value)
+          throw new Error(`Parameter Store '${PROJECT}' not found. To fix this, publish this API first.`)
+        value = projectParam.value
+      }
+
+      // Save stable state in Parameter Store
+      const state = new Parameter({
+        name: PROJECT,
+        value,
+        tags
+      })
+
+      // Make sure the log group is saved into AWS Parameter Store 
+      const logGroupsValues = logGroupsParam?.value||[]
+      // Register the log group to Parameter Store if it is not there already.
+      const registerLogGroup = logGroupsParameterName && !logGroupsValues.some(x => logGroupName == x)
+      if (registerLogGroup)
+        logGroupsValues.push(logGroupName)
+
+      // Make sure that this Pulumi stack is listed in the 'appSyncProjectsParameterName' AWS Parameter Store variable.
+      const appSyncProjectsValues = appSyncProjectsParam?.value||[]
+      // Register the this Pulumi stack to Parameter Store if it is not there already.
+      const registerAppSyncStack = !appSyncProjectsValues.some(s => s && s == project)
+      if (registerAppSyncStack)
+        appSyncProjectsValues.push(project)
+
+      return pulumi.all([
+        registerLogGroup ? Parameter.createOrUpdate({ name:logGroupsParameterName, value:logGroupsValues, overWrite:true }) : null,
+        registerAppSyncStack ? Parameter.createOrUpdate({ name:appSyncProjectsParameterName, value:appSyncProjectsValues, overWrite:true }) : null
+      ]).apply(() => {
+        return {
+          parameterStore: state
+        }
+      })
+    })
+
+    this.parameterStore = output.parameterStore
+  }
+}
+
+const _getGitHubAccessToken = gitHubTokenSecretName => unwrap((async () => {
+  if (!gitHubTokenSecretName)
+    return null
+  const { data: { github_access_token } } = await Secret.get(gitHubTokenSecretName)
+  if (!github_access_token)
+    throw new Error('\'github_access_token\' property not found in secret ID \'github-read-packages-access-token\'.')
+  return { 
+    github_access_token
+  }
+})())
+
+module.exports = {
+  AppSyncLambda
+}
+```
+
+**git.js**
+```js
+const { error:{ catchErrors, wrapErrors } } = require('puffy-core')
+const cp = require('child_process')
+
+const exec = cmd => new Promise((next,fail) => cp.exec(cmd, (error, stdout) => error ? fail(error) : next(stdout)))
+
+const isGitError = error => {
+  if (!error)
+    return false
+
+  if (!error.message)
+    return true
+
+  return /(fatal:|error:)/.test(error.message.toLowerCase())
+}
+
+const execCommand = (cmd, errMsg) => catchErrors((async () => {
+  try {
+    const msg = await exec(cmd)
+    return (msg||'').replace(/\n/g,'')
+  } catch (err) {
+    throw wrapErrors(errMsg, [err])
+  }
+})())
+
+/**
+ * Git get HEAD short hash.
+ * 
+ * @return {String}  short hash
+ */
+const getHead = () => execCommand('git rev-parse --short HEAD', 'Failed to get the HEAD hash')
+const getOrigin = () => execCommand('git remote get-url origin', 'Failed to get the Git remote origin')
+
+// getOrigin().then(console.log)
+
+module.exports = {
+  rev: {
+    getHead
+  },
+  remote: {
+    getOrigin
+  },
+  isGitError
+}
 ```
