@@ -4130,9 +4130,8 @@ Full API doc at https://www.pulumi.com/registry/packages/aws/api-docs/lambda/ali
 // More details at https://www.pulumi.com/registry/packages/aws/api-docs/lambda/functionurl/
 const aws = require('@pulumi/aws')
 
-const LAMBDA_NAME_OR_ARN = 'your-lambda'
 const reporting_lambda_function_url = new aws.lambda.FunctionUrl(LAMBDA_NAME_OR_ARN, {
-  functionName: LAMBDA_NAME_OR_ARN,
+  functionName: lambda.arn, // This could be just a string with the Lambda name, but this would break is the function does not exist yet. The ARN is better because it will indicate to wait until the Lambda is provisionned.
   authorizationType: "NONE",
   cors: { // Use this to enable CORS
     allowCredentials: false,
@@ -4142,6 +4141,21 @@ const reporting_lambda_function_url = new aws.lambda.FunctionUrl(LAMBDA_NAME_OR_
     exposeHeaders: ['*'],
     maxAge: 86400,
   }
+
+// You need those 2 to allow for public access. Normally, `authorizationType: "NONE",` is supposed to do that
+// for you, but sometimes there is a bug with those so it is safer to add them explicitely
+const lambda_web_endpoint_public_access = new aws.lambda.Permission('web-endpoint-public', {
+  function: lambda.name,
+  action: 'lambda:InvokeFunctionUrl',
+  principal: '*',
+  functionUrlAuthType: 'NONE',
+})
+
+const lambda_web_endpoint_invoke_access = new aws.lambda.Permission('web-endpoint-invoke', {
+  function: lambda.name,
+  action: 'lambda:InvokeFunction',
+  principal: '*',
+})
 ```
 
 > The URL is under `reporting_lambda_function_url.functionUrl`.
