@@ -3774,10 +3774,11 @@ const lambda = new Lambda({
     dir: resolve('./app')
   },
   eventSources: [{
-    name: 'sqs',
-    queue: myQueue, // Also support { arn:myQueue.arn }
-    // batchSize: 1, // Default 10. Max 10,000 for standard queue and 10 for FIFO. That's the max number of message that a single Lambda can pull at once. 
-    // filterCriteria: ... // Optional. Refer to doc: https://www.pulumi.com/registry/packages/aws/api-docs/lambda/eventsourcemapping/#sqs-with-event-filter
+    name: 'sns',
+    queue: myTopic, // Also support { arn:myQueue.arn }
+    // filterPolicy: JSON.stringify({
+    //   'SomeAttributeName': ['SomeValue'] 
+    // })
   }]
 })
 ```
